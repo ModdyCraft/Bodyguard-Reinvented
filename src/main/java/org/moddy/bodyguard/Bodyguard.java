@@ -23,7 +23,7 @@ import org.slf4j.Logger;
 @Mod(Bodyguard.MODID)
 public class Bodyguard {
 
-    public static final String MODID = "bodyguard";
+    public static final String MODID = "bodyguard_reinvented";
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =

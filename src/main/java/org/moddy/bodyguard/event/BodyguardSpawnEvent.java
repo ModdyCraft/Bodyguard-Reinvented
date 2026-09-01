@@ -3,6 +3,7 @@ package org.moddy.bodyguard.event;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.LevelAccessor;
@@ -18,23 +19,26 @@ import org.moddy.bodyguard.Bodyguard;
 import org.moddy.bodyguard.entity.BodyguardEntity;
 import org.moddy.bodyguard.entity.BodyguardVariant;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Mod.EventBusSubscriber(modid = Bodyguard.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class BodyguardSpawnEvent {
 
     private static final int MAX_BODYGUARDS_PER_PLAYER = 3;
 
-    private static final Map<Block, BodyguardVariant> CORE_BLOCKS = new HashMap<>() {{
-        put(Blocks.IRON_BLOCK, BodyguardVariant.IRON);
-        put(Blocks.COPPER_BLOCK, BodyguardVariant.COPPER);
-        put(Blocks.GOLD_BLOCK, BodyguardVariant.GOLD);
-        put(Blocks.DIAMOND_BLOCK, BodyguardVariant.DIAMOND);
-        put(Blocks.EMERALD_BLOCK, BodyguardVariant.EMERALD);
-        put(Blocks.NETHERITE_BLOCK, BodyguardVariant.NETHERITE);
-    }};
+    /**
+     * Resuelve la variante del guardaespaldas según el bloque central.
+     * Evaluado en tiempo de ejecución para evitar el choque en la fase <clinit>.
+     */
+    private static BodyguardVariant getVariantForBlock(Block block) {
+        if (block == Blocks.IRON_BLOCK) return BodyguardVariant.IRON;
+        if (block == Blocks.COPPER_BLOCK) return BodyguardVariant.COPPER;
+        if (block == Blocks.GOLD_BLOCK) return BodyguardVariant.GOLD;
+        if (block == Blocks.DIAMOND_BLOCK) return BodyguardVariant.DIAMOND;
+        if (block == Blocks.EMERALD_BLOCK) return BodyguardVariant.EMERALD;
+        if (block == Blocks.NETHERITE_BLOCK) return BodyguardVariant.NETHERITE;
+        return null;
+    }
 
     @SubscribeEvent
     public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
@@ -49,8 +53,10 @@ public class BodyguardSpawnEvent {
         BlockPos basePos = centerPos.below();
 
         BlockState centerState = level.getBlockState(centerPos);
+        BodyguardVariant variant = getVariantForBlock(centerState.getBlock());
 
-        if (!CORE_BLOCKS.containsKey(centerState.getBlock())) {
+        // Si el bloque central no corresponde a ninguna variante válida, cancelar
+        if (variant == null) {
             return;
         }
 
@@ -76,15 +82,15 @@ public class BodyguardSpawnEvent {
         // --- VALIDACIÓN DEL LÍMITE DE GUARDAESPALDAS ---
         if (event.getEntity() instanceof Player player && level instanceof ServerLevel serverLevel) {
 
-            // Busca guardaespaldas en un área amplia alrededor que pertenezcan al jugador
-            AABB searchBox = player.getBoundingBox().inflate(256.0D); // Radio de búsqueda de 256 bloques
+            // Busca guardaespaldas en un área amplia que pertenezcan al jugador
+            AABB searchBox = player.getBoundingBox().inflate(256.0D);
             List<BodyguardEntity> existingBodyguards = serverLevel.getEntitiesOfClass(
                     BodyguardEntity.class,
                     searchBox,
                     bodyguard -> bodyguard.isOwnedBy(player) && bodyguard.isAlive()
             );
 
-            // Si ya alcanzó o superó el límite de 3, cancela la invocación
+            // Si alcanzó el límite, cancela la invocación y notifica al jugador
             if (existingBodyguards.size() >= MAX_BODYGUARDS_PER_PLAYER) {
                 player.displayClientMessage(
                         Component.translatable("message.bodyguard.limit_reached", MAX_BODYGUARDS_PER_PLAYER),
@@ -96,20 +102,18 @@ public class BodyguardSpawnEvent {
 
         // --- ESTRUCTURA VÁLIDA Y DENTRO DEL LÍMITE ---
 
-        // 1. Limpiar bloques de la estructura
+        // 1. Destruir bloques de la estructura sin dropear ítems
         level.destroyBlock(headPos, false);
         level.destroyBlock(centerPos, false);
         level.destroyBlock(basePos, false);
         level.destroyBlock(arm1Pos, false);
         level.destroyBlock(arm2Pos, false);
 
-        BodyguardVariant variant = CORE_BLOCKS.get(centerState.getBlock());
-
         if (level instanceof ServerLevel serverLevel) {
             BodyguardEntity bodyguard = Bodyguard.BODYGUARD.get().create(serverLevel);
 
             if (bodyguard != null) {
-                // Posicionar centrado en la base del bloque inferior
+                // Posicionar centrado sobre la base del bloque inferior
                 bodyguard.moveTo(
                         centerPos.getX() + 0.5D,
                         centerPos.getY() - 1.0D,
@@ -117,7 +121,7 @@ public class BodyguardSpawnEvent {
                         0.0F, 0.0F
                 );
 
-                // Asignar variante
+                // Asignar variante obtenida
                 bodyguard.setVariant(variant);
 
                 // Asignar dueño si fue invocado por un jugador
@@ -125,7 +129,7 @@ public class BodyguardSpawnEvent {
                     bodyguard.tame(player);
                 }
 
-                // Notificar la invocación (Firma adaptada a 1.20.1)
+                // Finalizar invocación
                 bodyguard.finalizeSpawn(serverLevel, serverLevel.getCurrentDifficultyAt(centerPos), MobSpawnType.TRIGGERED, null, null);
 
                 // Añadir al mundo
@@ -135,6 +139,6 @@ public class BodyguardSpawnEvent {
     }
 
     private static boolean isWool(BlockState state) {
-        return state.is(net.minecraft.tags.BlockTags.WOOL);
+        return state.is(BlockTags.WOOL);
     }
 }
