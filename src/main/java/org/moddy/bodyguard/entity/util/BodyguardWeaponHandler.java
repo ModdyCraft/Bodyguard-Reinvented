@@ -7,10 +7,9 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DiggerItem; // Para Hachas, Picos, etc.
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.DiggerItem; // Para Hachas, Picos, etc.
-import net.minecraft.world.item.MaceItem;   // Introducido en la 1.21
 import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.level.Level;
 import org.moddy.bodyguard.entity.BodyguardEntity;
@@ -23,7 +22,7 @@ public class BodyguardWeaponHandler {
     public static InteractionResult tryEquipWeapon(BodyguardEntity bodyguard, Player player, InteractionHand hand) {
         ItemStack heldItem = player.getItemInHand(hand);
 
-        // 1. Validar si el ítem sostenido es una espada, hacha, maza o tridente
+        // 1. Validar si el ítem sostenido es una espada, hacha o tridente
         if (!isWeapon(heldItem)) {
             return InteractionResult.PASS;
         }
@@ -60,11 +59,11 @@ public class BodyguardWeaponHandler {
                 heldItem.shrink(1);
             }
 
-            // D. Reproducir sonido de equipamiento
+            // D. Reproducir sonido de equipamiento (En 1.20.1 no se usa .value())
             level.playSound(
                     null,
                     bodyguard.blockPosition(),
-                    SoundEvents.ARMOR_EQUIP_GENERIC.value(),
+                    SoundEvents.ARMOR_EQUIP_GENERIC,
                     SoundSource.PLAYERS,
                     1.0F,
                     1.0F
@@ -75,12 +74,11 @@ public class BodyguardWeaponHandler {
     }
 
     /**
-     * Helper para comprobar si un ítem cuenta como arma de combate principal.
+     * Helper para comprobar si un ítem cuenta como arma de combate principal en 1.20.1.
      */
     private static boolean isWeapon(ItemStack stack) {
         return stack.getItem() instanceof SwordItem ||
                 stack.getItem() instanceof DiggerItem ||
-                stack.getItem() instanceof MaceItem ||
                 stack.getItem() instanceof TridentItem;
     }
 }

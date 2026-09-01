@@ -30,8 +30,8 @@ public class BodyguardArmorHandler {
             return InteractionResult.PASS;
         }
 
-        // 3. Obtener la ranura correspondiente (HEAD, CHEST, LEGS, FEET)
-        EquipmentSlot slot = armorItem.getEquipmentSlot();
+        // 3. Obtener la ranura correspondiente (HEAD, CHEST, LEGS, FEET) en 1.20.1
+        EquipmentSlot slot = armorItem.getType().getSlot();
         ItemStack currentEquipped = bodyguard.getItemBySlot(slot);
 
         Level level = bodyguard.level();
@@ -59,8 +59,8 @@ public class BodyguardArmorHandler {
                 heldItem.shrink(1);
             }
 
-            // D. Reproducir el sonido correspondiente a la armadura equipada
-            SoundEvent equipSound = armorItem.getEquipSound().value();
+            // D. Reproducir el sonido correspondiente a la armadura equipada (En 1.20.1 no requiere .value())
+            SoundEvent equipSound = armorItem.getEquipSound();
             level.playSound(
                     null,
                     bodyguard.blockPosition(),

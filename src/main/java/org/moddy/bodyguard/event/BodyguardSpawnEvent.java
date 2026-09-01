@@ -76,7 +76,7 @@ public class BodyguardSpawnEvent {
         // --- VALIDACIÓN DEL LÍMITE DE GUARDAESPALDAS ---
         if (event.getEntity() instanceof Player player && level instanceof ServerLevel serverLevel) {
 
-            // Busca guardaespaldas en un área amplia alrededor (o en la dimensión actual) que pertenezcan al jugador
+            // Busca guardaespaldas en un área amplia alrededor que pertenezcan al jugador
             AABB searchBox = player.getBoundingBox().inflate(256.0D); // Radio de búsqueda de 256 bloques
             List<BodyguardEntity> existingBodyguards = serverLevel.getEntitiesOfClass(
                     BodyguardEntity.class,
@@ -125,8 +125,8 @@ public class BodyguardSpawnEvent {
                     bodyguard.tame(player);
                 }
 
-                // Notificar la invocación
-                bodyguard.finalizeSpawn(serverLevel, serverLevel.getCurrentDifficultyAt(centerPos), MobSpawnType.TRIGGERED, null);
+                // Notificar la invocación (Firma adaptada a 1.20.1)
+                bodyguard.finalizeSpawn(serverLevel, serverLevel.getCurrentDifficultyAt(centerPos), MobSpawnType.TRIGGERED, null, null);
 
                 // Añadir al mundo
                 serverLevel.addFreshEntity(bodyguard);

@@ -65,20 +65,20 @@ public class BodyguardDismantleHandler {
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 ItemStack equipped = bodyguard.getItemBySlot(slot);
                 if (!equipped.isEmpty()) {
-                    ItemEntity sdsd = new ItemEntity(
+                    ItemEntity equippedDrop = new ItemEntity(
                             level,
                             pos.getX() + 0.5D,
                             pos.getY() + 0.5D,
                             pos.getZ() + 0.5D,
                             equipped.copy()
                     );
-                    level.addFreshEntity(sdsd);
+                    level.addFreshEntity(equippedDrop);
                 }
             }
 
-            // B. Desgastar tijeras en supervivencia
+            // B. Desgastar tijeras en supervivencia (Sintaxis adaptada a 1.20.1)
             if (!player.getAbilities().instabuild) {
-                heldItem.hurtAndBreak(1, player, Player.getSlotForHand(hand));
+                heldItem.hurtAndBreak(1, player, (p) -> p.broadcastBreakEvent(hand));
             }
 
             // C. Sonido de esquilado

@@ -1,5 +1,6 @@
 package org.moddy.bodyguard.entity;
 
+import com.google.common.collect.Multimap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -9,7 +10,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.*;
@@ -42,7 +45,6 @@ public class BodyguardEntity extends TamableAnimal {
     // 1. Inmunidad al Fuego (Lava, Fuego, Bloques de Magma)
     @Override
     public boolean fireImmune() {
-        // Si la variante actual tiene la propiedad fireImmune en true, es inmune al fuego
         if (this.getVariant().isFireImmune()) {
             return true;
         }
@@ -52,22 +54,18 @@ public class BodyguardEntity extends TamableAnimal {
     // 2. Inmunidad al Daño por Caída
     @Override
     public boolean causeFallDamage(float fallDistance, float damageMultiplier, @NotNull DamageSource damageSource) {
-        // Si isFallDamage() devuelve false (o si la variante previene el daño de caída), cancelamos el daño
         if (!this.getVariant().isFallDamage()) {
             return false;
         }
         return super.causeFallDamage(fallDistance, damageMultiplier, damageSource);
     }
 
-    // 2. Definir qué tipos de ítems acepta (Espadas y Armaduras)
+    // 3. Definir qué tipos de ítems acepta (Espadas y Armaduras)
     @Override
     public boolean wantsToPickUp(@NotNull ItemStack stack) {
-        // Si la entidad está sentada, opcionalmente podrías retornar false para que no recoja del suelo
         if (this.isOrderedToSit()) {
             return false;
         }
-
-        // Acepta herramientas/armas y piezas de armadura
         return stack.getItem() instanceof ArmorItem || stack.getItem() instanceof SwordItem;
     }
 
@@ -95,14 +93,14 @@ public class BodyguardEntity extends TamableAnimal {
         return super.canReplaceCurrentItem(candidate, existing);
     }
 
-    // Método auxiliar para obtener el valor numérico de un atributo de cualquier ItemStack en 1.21.1
-    private double getAttributeValue(ItemStack stack, EquipmentSlot slot, net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute) {
-        var modifiers = stack.getItem().getDefaultAttributeModifiers(stack);
+    // Método auxiliar para obtener el valor numérico de un atributo de cualquier ItemStack en 1.20.1
+    private double getAttributeValue(ItemStack stack, EquipmentSlot slot, Attribute attribute) {
+        Multimap<Attribute, AttributeModifier> modifiers = stack.getAttributeModifiers(slot);
         double total = 0.0D;
 
-        for (var entry : modifiers.modifiers()) {
-            if (entry.slot().test(slot) && entry.attribute().equals(attribute)) {
-                total += entry.modifier().amount();
+        if (modifiers.containsKey(attribute)) {
+            for (AttributeModifier modifier : modifiers.get(attribute)) {
+                total += modifier.getAmount();
             }
         }
         return total;
@@ -116,10 +114,11 @@ public class BodyguardEntity extends TamableAnimal {
                 .add(Attributes.ARMOR, 4.0D);
     }
 
+    // En 1.20.1 SynchedEntityData no utiliza el parámetro Builder
     @Override
-    protected void defineSynchedData(SynchedEntityData.@NotNull Builder builder) {
-        super.defineSynchedData(builder);
-        builder.define(DATA_VARIANT_ID, BodyguardVariant.IRON.getId());
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(DATA_VARIANT_ID, BodyguardVariant.IRON.getId());
     }
 
     public BodyguardVariant getVariant() {
@@ -155,33 +154,28 @@ public class BodyguardEntity extends TamableAnimal {
         this.goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.2D, true));
 
         // Seguir al dueño manteniendo distancia (Min: 3.0 bloques, Máx: 10.0 bloques)
-        this.goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.0D, 3.0F, 10.0F));
+        this.goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.0D, 3.0F, 10.0F, false));
 
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0D));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
 
         // --- TARGET SELECTOR (OBJETIVOS DE ATAQUE) ---
-        // 1. Defender al dueño si alguien lo ataca
         this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
-        // 2. Atacar a lo que el dueño esté atacando
         this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
-        // 3. Defenderse si la entidad es atacada
-        // this.targetSelector.addGoal(3, new HurtByTargetGoal(this));
-        // 4. Atacar automáticamente mobs hostiles (Monstruos/Enemy) cercanos
         this.targetSelector.addGoal(4, new NearestAttackableTargetGoal<>(this, LivingEntity.class, 10, true, false,
                 target -> target instanceof Enemy));
     }
 
     @Override
     public @NotNull InteractionResult mobInteract(@NotNull Player player, @NotNull InteractionHand hand) {
-        // 2. Intentar equipar pieza de armadura dada por el dueño
+        // 1. Intentar equipar pieza de armadura dada por el dueño
         InteractionResult armorResult = BodyguardArmorHandler.tryEquipArmor(this, player, hand);
         if (armorResult != InteractionResult.PASS) {
             return armorResult;
         }
 
-        // 1. Intentar desmantelar con tijeras
+        // 2. Intentar desmantelar con tijeras
         InteractionResult dismantleResult = BodyguardDismantleHandler.tryDismantle(this, player, hand);
         if (dismantleResult != InteractionResult.PASS) {
             return dismantleResult;
@@ -209,10 +203,7 @@ public class BodyguardEntity extends TamableAnimal {
 
     @Override
     public void die(@NotNull DamageSource damageSource) {
-        // 1. Ejecutar la lógica personalizada de soltar lana
         BodyguardDeathHandler.handleDeath(this, damageSource);
-
-        // 2. Ejecutar la lógica de muerte nativa de Minecraft (drops por defecto, animaciones, etc.)
         super.die(damageSource);
     }
 
