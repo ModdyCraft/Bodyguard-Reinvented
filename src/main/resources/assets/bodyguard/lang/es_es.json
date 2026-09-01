@@ -1,0 +1,4 @@
+{
+  "entity.bodyguard.bodyguard": "Guardaespaldas",
+  "message.bodyguard.limit_reached": "§cYa tienes el límite máximo de %s guardaespaldas activos."
+}
