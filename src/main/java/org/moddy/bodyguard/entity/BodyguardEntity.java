@@ -2,6 +2,7 @@ package org.moddy.bodyguard.entity;
 
 import com.google.common.collect.Multimap;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -9,49 +10,38 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.*;
-import net.minecraft.world.entity.ai.attributes.Attribute;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.ai.goal.*;
-import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
-import net.minecraft.world.entity.ai.goal.target.OwnerHurtByTargetGoal;
-import net.minecraft.world.entity.ai.goal.target.OwnerHurtTargetGoal;
-import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.attributes.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.moddy.bodyguard.entity.util.BodyguardArmorHandler;
-import org.moddy.bodyguard.entity.util.BodyguardDeathHandler;
-import org.moddy.bodyguard.entity.util.BodyguardDismantleHandler;
-import org.moddy.bodyguard.entity.util.BodyguardWeaponHandler;
+import org.moddy.bodyguard.entity.util.*;
+
+import javax.annotation.Nullable;
 
 public class BodyguardEntity extends TamableAnimal {
 
     private static final EntityDataAccessor<Integer> DATA_VARIANT_ID =
             SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.INT);
 
+    private int regenTimer = 0;
+
     public BodyguardEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
         this.setCanPickUpLoot(true);
     }
 
-    // 1. Inmunidad al Fuego (Lava, Fuego, Bloques de Magma)
     @Override
     public boolean fireImmune() {
-        if (this.getVariant().isFireImmune()) {
-            return true;
-        }
-        return super.fireImmune();
+        return this.getVariant().isFireImmune() || super.fireImmune();
     }
 
-    // 2. Inmunidad al Daño por Caída
     @Override
     public boolean causeFallDamage(float fallDistance, float damageMultiplier, @NotNull DamageSource damageSource) {
         if (!this.getVariant().isFallDamage()) {
@@ -60,7 +50,6 @@ public class BodyguardEntity extends TamableAnimal {
         return super.causeFallDamage(fallDistance, damageMultiplier, damageSource);
     }
 
-    // 3. Definir qué tipos de ítems acepta (Espadas y Armaduras)
     @Override
     public boolean wantsToPickUp(@NotNull ItemStack stack) {
         if (this.isOrderedToSit()) {
@@ -75,25 +64,28 @@ public class BodyguardEntity extends TamableAnimal {
             return true;
         }
 
-        // 1. Comparativa de Espadas (Daño de ataque)
-        if (candidate.getItem() instanceof SwordItem && existing.getItem() instanceof SwordItem) {
-            double candidateDamage = getAttributeValue(candidate, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
-            double existingDamage = getAttributeValue(existing, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
+        // 1. Comparativa de Espadas
+        if (candidate.getItem() instanceof SwordItem candidateSword && existing.getItem() instanceof SwordItem existingSword) {
+            double candidateDamage = candidateSword.getDamage() + getAttributeValue(candidate, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
+            double existingDamage = existingSword.getDamage() + getAttributeValue(existing, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
             return candidateDamage > existingDamage;
         }
 
-        // 2. Comparativa de Armaduras (Defensa)
-        if (candidate.getItem() instanceof ArmorItem candidateArmor && existing.getItem() instanceof ArmorItem) {
+        // 2. Comparativa de Armaduras
+        if (candidate.getItem() instanceof ArmorItem candidateArmor && existing.getItem() instanceof ArmorItem existingArmor) {
             EquipmentSlot slot = candidateArmor.getEquipmentSlot();
-            double candidateArmorDef = getAttributeValue(candidate, slot, Attributes.ARMOR);
-            double existingArmorDef = getAttributeValue(existing, slot, Attributes.ARMOR);
-            return candidateArmorDef > existingArmorDef;
+
+            // Verificar que ambas piezas sean del mismo slot (ej. no comparar casco con pechera)
+            if (slot == existingArmor.getEquipmentSlot()) {
+                double candidateDef = candidateArmor.getDefense() + getAttributeValue(candidate, slot, Attributes.ARMOR);
+                double existingDef = existingArmor.getDefense() + getAttributeValue(existing, slot, Attributes.ARMOR);
+                return candidateDef > existingDef;
+            }
         }
 
         return super.canReplaceCurrentItem(candidate, existing);
     }
 
-    // Método auxiliar para obtener el valor numérico de un atributo de cualquier ItemStack en 1.20.1
     private double getAttributeValue(ItemStack stack, EquipmentSlot slot, Attribute attribute) {
         Multimap<Attribute, AttributeModifier> modifiers = stack.getAttributeModifiers(slot);
         double total = 0.0D;
@@ -114,7 +106,6 @@ public class BodyguardEntity extends TamableAnimal {
                 .add(Attributes.ARMOR, 4.0D);
     }
 
-    // En 1.20.1 SynchedEntityData no utiliza el parámetro Builder
     @Override
     protected void defineSynchedData() {
         super.defineSynchedData();
@@ -128,6 +119,20 @@ public class BodyguardEntity extends TamableAnimal {
     public void setVariant(BodyguardVariant variant) {
         this.entityData.set(DATA_VARIANT_ID, variant.getId());
         this.applyVariantAttributes(variant);
+
+        String rawName = variant.getSerializedName().replace("_core", "").replace("_", " ");
+        StringBuilder formattedName = new StringBuilder();
+
+        for (String word : rawName.split("\\s+")) {
+            if (!word.isEmpty()) {
+                formattedName.append(Character.toUpperCase(word.charAt(0)))
+                        .append(word.substring(1).toLowerCase())
+                        .append(" ");
+            }
+        }
+
+        String finalName = formattedName.toString().trim() + " Bodyguard";
+        this.setCustomName(Component.literal(finalName));
     }
 
     private void applyVariantAttributes(BodyguardVariant variant) {
@@ -147,47 +152,26 @@ public class BodyguardEntity extends TamableAnimal {
     @Override
     protected void registerGoals() {
         super.registerGoals();
-
-        // --- GOALS DE ACCIÓN ---
-        this.goalSelector.addGoal(1, new FloatGoal(this));
-        this.goalSelector.addGoal(2, new SitWhenOrderedToGoal(this));
-        this.goalSelector.addGoal(3, new MeleeAttackGoal(this, 1.2D, true));
-
-        // Seguir al dueño manteniendo distancia (Min: 3.0 bloques, Máx: 10.0 bloques)
-        this.goalSelector.addGoal(4, new FollowOwnerGoal(this, 1.0D, 3.0F, 10.0F, false));
-
-        this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0D));
-        this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
-        this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
-
-        // --- TARGET SELECTOR (OBJETIVOS DE ATAQUE) ---
-        this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
-        this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
-        this.targetSelector.addGoal(4, new NearestAttackableTargetGoal<>(this, LivingEntity.class, 10, true, false,
-                target -> target instanceof Enemy));
+        BodyguardGoalHandler.registerGoals(this);
     }
 
     @Override
     public @NotNull InteractionResult mobInteract(@NotNull Player player, @NotNull InteractionHand hand) {
-        // 1. Intentar equipar pieza de armadura dada por el dueño
         InteractionResult armorResult = BodyguardArmorHandler.tryEquipArmor(this, player, hand);
         if (armorResult != InteractionResult.PASS) {
             return armorResult;
         }
 
-        // 2. Intentar desmantelar con tijeras
         InteractionResult dismantleResult = BodyguardDismantleHandler.tryDismantle(this, player, hand);
         if (dismantleResult != InteractionResult.PASS) {
             return dismantleResult;
         }
 
-        // 3. Intentar equipar arma en la mano principal
         InteractionResult weaponResult = BodyguardWeaponHandler.tryEquipWeapon(this, player, hand);
         if (weaponResult != InteractionResult.PASS) {
             return weaponResult;
         }
 
-        // Solo permite ordenar sentarse/seguir si ya posee un dueño
         if (this.isOwnedBy(player)) {
             if (!this.level().isClientSide) {
                 this.setOrderedToSit(!this.isOrderedToSit());
@@ -205,6 +189,12 @@ public class BodyguardEntity extends TamableAnimal {
     public void die(@NotNull DamageSource damageSource) {
         BodyguardDeathHandler.handleDeath(this, damageSource);
         super.die(damageSource);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        this.regenTimer = BodyguardRegenHandler.handleRegeneration(this, this.regenTimer);
     }
 
     @Override
