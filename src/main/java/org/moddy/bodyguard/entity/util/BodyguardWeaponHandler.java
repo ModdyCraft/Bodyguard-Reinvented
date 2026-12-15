@@ -2,16 +2,13 @@ package org.moddy.bodyguard.entity.util;
 
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.SwordItem;
-import net.minecraft.world.item.DiggerItem; // Para Hachas, Picos, etc.
-import net.minecraft.world.item.MaceItem;   // Introducido en la 1.21
-import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.item.*;
 import net.minecraft.world.level.Level;
 import org.moddy.bodyguard.entity.BodyguardEntity;
 
@@ -71,15 +68,18 @@ public class BodyguardWeaponHandler {
             );
         }
 
-        return InteractionResult.sidedSuccess(level.isClientSide());
+        return InteractionResult.SUCCESS;
     }
 
     /**
      * Helper para comprobar si un ítem cuenta como arma de combate principal.
      */
     private static boolean isWeapon(ItemStack stack) {
-        return stack.getItem() instanceof SwordItem ||
-                stack.getItem() instanceof DiggerItem ||
+        return stack.is(ItemTags.SWORDS) ||
+                stack.is(ItemTags.AXES) ||
+                stack.is(ItemTags.PICKAXES) ||
+                stack.is(ItemTags.SHOVELS) ||
+                stack.is(ItemTags.HOES) ||
                 stack.getItem() instanceof MaceItem ||
                 stack.getItem() instanceof TridentItem;
     }

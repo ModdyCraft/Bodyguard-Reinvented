@@ -1,21 +1,23 @@
 package org.moddy.bodyguard.client.model;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
-import net.minecraft.client.model.geom.builders.*;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.NotNull;
 import org.moddy.bodyguard.Bodyguard;
-import org.moddy.bodyguard.entity.BodyguardEntity;
+import org.moddy.bodyguard.client.renderer.BodyguardRenderState;
 
-public class BodyguardModel<T extends BodyguardEntity> extends HumanoidModel<T> {
+public class BodyguardModel extends HumanoidModel<BodyguardRenderState> {
 
     public static final ModelLayerLocation LAYER_LOCATION =
-            new ModelLayerLocation(ResourceLocation.fromNamespaceAndPath(Bodyguard.MODID, "bodyguard"), "main");
+            new ModelLayerLocation(Identifier.fromNamespaceAndPath(Bodyguard.MODID, "bodyguard"), "main");
 
     public BodyguardModel(ModelPart root) {
         super(root);
@@ -26,12 +28,12 @@ public class BodyguardModel<T extends BodyguardEntity> extends HumanoidModel<T> 
         PartDefinition partdefinition = meshdefinition.getRoot();
 
         // Cabeza
-        partdefinition.addOrReplaceChild("head", CubeListBuilder.create()
+        PartDefinition head = partdefinition.addOrReplaceChild("head", CubeListBuilder.create()
                 .texOffs(0, 0).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F, new CubeDeformation(0.0F))
                 .texOffs(32, 0).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F, new CubeDeformation(0.5F)), PartPose.offset(0.0F, 0.0F, 0.0F));
 
-        // Sombrero / Capa externa de la cabeza (requerido por HumanoidModel)
-        partdefinition.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
+        // Sombrero / Capa externa de la cabeza (debe ser hijo de "head" en HumanoidModel)
+        head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
 
         // Cuerpo
         partdefinition.addOrReplaceChild("body", CubeListBuilder.create()
@@ -62,14 +64,8 @@ public class BodyguardModel<T extends BodyguardEntity> extends HumanoidModel<T> 
     }
 
     @Override
-    public void setupAnim(@NotNull T entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {
-        // Ejecuta las animaciones humanoides estándar de Minecraft (mirar, caminar y animar brazos con objetos)
-        super.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
-    }
-
-    @Override
-    public void translateToHand(@NotNull HumanoidArm side, @NotNull PoseStack poseStack) {
-        // Sobrescribe la posición del objeto en la mano alineado con el modelo humanoide
-        this.getArm(side).translateAndRotate(poseStack);
+    public void setupAnim(@NotNull BodyguardRenderState renderState) {
+        // Ejecuta las animaciones humanoides estándar (mirar, caminar y sostener/usar objetos)
+        super.setupAnim(renderState);
     }
 }

@@ -1,5 +1,6 @@
 package org.moddy.bodyguard.entity.util;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -7,8 +8,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.Level;
 import org.moddy.bodyguard.entity.BodyguardEntity;
 
@@ -20,8 +21,9 @@ public class BodyguardArmorHandler {
     public static InteractionResult tryEquipArmor(BodyguardEntity bodyguard, Player player, InteractionHand hand) {
         ItemStack heldItem = player.getItemInHand(hand);
 
-        // 1. Verificar si el ítem en la mano es una pieza de armadura
-        if (!(heldItem.getItem() instanceof ArmorItem armorItem)) {
+        // 1. Verificar si el ítem en la mano tiene el componente Equippable de armadura humanoide
+        Equippable equippable = heldItem.get(DataComponents.EQUIPPABLE);
+        if (equippable == null || equippable.slot().getType() != EquipmentSlot.Type.HUMANOID_ARMOR) {
             return InteractionResult.PASS;
         }
 
@@ -31,7 +33,7 @@ public class BodyguardArmorHandler {
         }
 
         // 3. Obtener la ranura correspondiente (HEAD, CHEST, LEGS, FEET)
-        EquipmentSlot slot = armorItem.getEquipmentSlot();
+        EquipmentSlot slot = equippable.slot();
         ItemStack currentEquipped = bodyguard.getItemBySlot(slot);
 
         Level level = bodyguard.level();
@@ -60,7 +62,7 @@ public class BodyguardArmorHandler {
             }
 
             // D. Reproducir el sonido correspondiente a la armadura equipada
-            SoundEvent equipSound = armorItem.getEquipSound().value();
+            SoundEvent equipSound = equippable.equipSound().orElseThrow().get();
             level.playSound(
                     null,
                     bodyguard.blockPosition(),
@@ -71,6 +73,6 @@ public class BodyguardArmorHandler {
             );
         }
 
-        return InteractionResult.sidedSuccess(level.isClientSide());
+        return InteractionResult.SUCCESS;
     }
 }

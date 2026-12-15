@@ -34,7 +34,7 @@ public class BodyguardGoalHandler {
                 10,
                 false,
                 false,
-                target -> target instanceof Enemy
+                (target, level) -> target instanceof Enemy
         ));
     }
 }

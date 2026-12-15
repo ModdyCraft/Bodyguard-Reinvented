@@ -1,26 +1,39 @@
 package org.moddy.bodyguard.entity;
 
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.SwordItem;
+import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.moddy.bodyguard.entity.util.*;
+import org.moddy.bodyguard.entity.util.BodyguardArmorHandler;
+import org.moddy.bodyguard.entity.util.BodyguardDeathHandler;
+import org.moddy.bodyguard.entity.util.BodyguardDismantleHandler;
+import org.moddy.bodyguard.entity.util.BodyguardGoalHandler;
+import org.moddy.bodyguard.entity.util.BodyguardRegenHandler;
+import org.moddy.bodyguard.entity.util.BodyguardWeaponHandler;
 
 public class BodyguardEntity extends TamableAnimal {
 
@@ -40,7 +53,7 @@ public class BodyguardEntity extends TamableAnimal {
     }
 
     @Override
-    public boolean causeFallDamage(float fallDistance, float damageMultiplier, @NotNull DamageSource damageSource) {
+    public boolean causeFallDamage(double fallDistance, float damageMultiplier, @NotNull DamageSource damageSource) {
         if (!this.getVariant().isFallDamage()) {
             return false;
         }
@@ -48,37 +61,41 @@ public class BodyguardEntity extends TamableAnimal {
     }
 
     @Override
-    public boolean wantsToPickUp(@NotNull ItemStack stack) {
+    public boolean wantsToPickUp(@NotNull ServerLevel level, @NotNull ItemStack stack) {
         if (this.isOrderedToSit()) {
             return false;
         }
-        return stack.getItem() instanceof ArmorItem || stack.getItem() instanceof SwordItem;
+        return isArmor(stack) || stack.is(ItemTags.SWORDS);
     }
 
     @Override
-    protected boolean canReplaceCurrentItem(@NotNull ItemStack candidate, @NotNull ItemStack existing) {
+    protected boolean canReplaceCurrentItem(@NotNull ItemStack candidate, @NotNull ItemStack existing, @NotNull EquipmentSlot slot) {
         if (existing.isEmpty()) {
             return true;
         }
 
-        if (candidate.getItem() instanceof SwordItem && existing.getItem() instanceof SwordItem) {
+        if (candidate.is(ItemTags.SWORDS) && existing.is(ItemTags.SWORDS)) {
             double candidateDamage = getAttributeValue(candidate, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
             double existingDamage = getAttributeValue(existing, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
             return candidateDamage > existingDamage;
         }
 
-        if (candidate.getItem() instanceof ArmorItem candidateArmor && existing.getItem() instanceof ArmorItem) {
-            EquipmentSlot slot = candidateArmor.getEquipmentSlot();
+        if (isArmor(candidate) && isArmor(existing)) {
             double candidateArmorDef = getAttributeValue(candidate, slot, Attributes.ARMOR);
             double existingArmorDef = getAttributeValue(existing, slot, Attributes.ARMOR);
             return candidateArmorDef > existingArmorDef;
         }
 
-        return super.canReplaceCurrentItem(candidate, existing);
+        return super.canReplaceCurrentItem(candidate, existing, slot);
     }
 
-    private double getAttributeValue(ItemStack stack, EquipmentSlot slot, net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute) {
-        var modifiers = stack.getItem().getDefaultAttributeModifiers(stack);
+    private static boolean isArmor(ItemStack stack) {
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        return equippable != null && equippable.slot().getType() == EquipmentSlot.Type.HUMANOID_ARMOR;
+    }
+
+    private double getAttributeValue(ItemStack stack, EquipmentSlot slot, Holder<Attribute> attribute) {
+        ItemAttributeModifiers modifiers = stack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
         double total = 0.0D;
 
         for (var entry : modifiers.modifiers()) {
@@ -164,13 +181,13 @@ public class BodyguardEntity extends TamableAnimal {
         }
 
         if (this.isOwnedBy(player)) {
-            if (!this.level().isClientSide) {
+            if (!this.level().isClientSide()) {
                 this.setOrderedToSit(!this.isOrderedToSit());
                 this.jumping = false;
                 this.navigation.stop();
                 this.setTarget(null);
             }
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
+            return InteractionResult.SUCCESS;
         }
 
         return super.mobInteract(player, hand);
@@ -189,21 +206,19 @@ public class BodyguardEntity extends TamableAnimal {
     }
 
     @Override
-    public void addAdditionalSaveData(@NotNull CompoundTag compound) {
-        super.addAdditionalSaveData(compound);
-        compound.putInt("Variant", this.getVariant().getId());
+    protected void addAdditionalSaveData(@NotNull ValueOutput output) {
+        super.addAdditionalSaveData(output);
+        output.putInt("Variant", this.getVariant().getId());
     }
 
     @Override
-    public void readAdditionalSaveData(@NotNull CompoundTag compound) {
-        super.readAdditionalSaveData(compound);
-        if (compound.contains("Variant")) {
-            this.setVariant(BodyguardVariant.byId(compound.getInt("Variant")));
-        }
+    protected void readAdditionalSaveData(@NotNull ValueInput input) {
+        super.readAdditionalSaveData(input);
+        this.setVariant(BodyguardVariant.byId(input.getIntOr("Variant", BodyguardVariant.IRON.getId())));
     }
 
     @Override
-    public boolean isFood(@NotNull ItemStack pStack) {
+    public boolean isFood(@NotNull ItemStack stack) {
         return false;
     }
 

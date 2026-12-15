@@ -23,7 +23,7 @@ public class BodyguardDismantleHandler {
 
     private static final Map<BodyguardVariant, Block> VARIANT_TO_BLOCK = new HashMap<>() {{
         put(BodyguardVariant.IRON, Blocks.IRON_BLOCK);
-        put(BodyguardVariant.COPPER, Blocks.COPPER_BLOCK);
+        put(BodyguardVariant.COPPER, Blocks.COPPER_BLOCK.weathering().unaffected());
         put(BodyguardVariant.GOLD, Blocks.GOLD_BLOCK);
         put(BodyguardVariant.DIAMOND, Blocks.DIAMOND_BLOCK);
         put(BodyguardVariant.EMERALD, Blocks.EMERALD_BLOCK);
@@ -78,7 +78,7 @@ public class BodyguardDismantleHandler {
 
             // B. Desgastar tijeras en supervivencia
             if (!player.getAbilities().instabuild) {
-                heldItem.hurtAndBreak(1, player, Player.getSlotForHand(hand));
+                heldItem.hurtAndBreak(1, player, hand.asEquipmentSlot());
             }
 
             // C. Sonido de esquilado
@@ -95,6 +95,6 @@ public class BodyguardDismantleHandler {
             bodyguard.discard();
         }
 
-        return InteractionResult.sidedSuccess(level.isClientSide());
+        return InteractionResult.SUCCESS;
     }
 }

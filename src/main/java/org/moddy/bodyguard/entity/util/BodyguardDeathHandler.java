@@ -18,7 +18,7 @@ public class BodyguardDeathHandler {
         // Solo ejecutar en el servidor para evitar duplicación visual de ítems
         if (!level.isClientSide()) {
             // Soltar 1 de lana blanca (o la lana base del mob)
-            ItemStack woolDrop = new ItemStack(Items.WHITE_WOOL, 1);
+            ItemStack woolDrop = new ItemStack(Items.WOOL.white(), 1);
 
             ItemEntity itemEntity = new ItemEntity(
                     level,
