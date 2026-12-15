@@ -6,6 +6,9 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 import org.moddy.bodyguard.Bodyguard;
@@ -30,8 +33,18 @@ public class BodyguardRenderer extends HumanoidMobRenderer<BodyguardEntity, Body
     }
 
     @Override
+    public EntityRenderState createRenderState() {
+        return null;
+    }
+
+    @Override
     public @NotNull ResourceLocation getTextureLocation(@NotNull BodyguardEntity entity) {
         String variantName = entity.getVariant().getSerializedName().replace("_core", "");
         return ResourceLocation.fromNamespaceAndPath(Bodyguard.MODID, "textures/entity/" + variantName + "_bodyguard.png");
+    }
+
+    @Override
+    public Identifier getTextureLocation(LivingEntityRenderState state) {
+        return null;
     }
 }
