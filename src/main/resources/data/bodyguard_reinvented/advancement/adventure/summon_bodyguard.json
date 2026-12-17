@@ -1,0 +1,34 @@
+{
+  "parent": "minecraft:adventure/root",
+  "criteria": {
+    "summoned_bodyguard": {
+      "conditions": {
+        "entity": {
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "bodyguard_reinvented:bodyguard"
+          }
+        }
+      },
+      "trigger": "minecraft:summoned_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.bodyguard_reinvented.summon_bodyguard.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "minecraft:carved_pumpkin"
+    },
+    "title": {
+      "translate": "advancements.bodyguard_reinvented.summon_bodyguard.title"
+    }
+  },
+  "requirements": [
+    [
+      "summoned_bodyguard"
+    ]
+  ]
+}

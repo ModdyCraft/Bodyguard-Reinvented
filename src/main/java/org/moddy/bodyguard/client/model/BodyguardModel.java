@@ -10,6 +10,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import org.jetbrains.annotations.NotNull;
 import org.moddy.bodyguard.Bodyguard;
 import org.moddy.bodyguard.client.renderer.BodyguardRenderState;
@@ -18,6 +19,10 @@ public class BodyguardModel extends HumanoidModel<BodyguardRenderState> {
 
     public static final ModelLayerLocation LAYER_LOCATION =
             new ModelLayerLocation(Identifier.fromNamespaceAndPath(Bodyguard.MODID, "bodyguard"), "main");
+
+    // 10 píxeles: baja las piernas (pivote y=12 -> y=22) para que apoyen al ras del suelo (y=24)
+    private static final float SITTING_Y_OFFSET = 10.0F;
+    private static final float SITTING_Z_OFFSET = -0.5F;
 
     public BodyguardModel(ModelPart root) {
         super(root);
@@ -65,7 +70,59 @@ public class BodyguardModel extends HumanoidModel<BodyguardRenderState> {
 
     @Override
     public void setupAnim(@NotNull BodyguardRenderState renderState) {
-        // Ejecuta las animaciones humanoides estándar (mirar, caminar y sostener/usar objetos)
+        // Ejecuta las animaciones humanoides estándar (mirar, caminar, atacar, bloquear, arco/ballesta)
         super.setupAnim(renderState);
+
+        // Modelo / pose dedicada cuando está sentado en el suelo (modo STAY)
+        if (renderState.isSitting && !renderState.isPassenger) {
+            applySittingPose(renderState);
+        }
+    }
+
+    private void applySittingPose(BodyguardRenderState renderState) {
+        float breath = Mth.sin(renderState.ageInTicks * 0.06F) * 0.03F;
+
+        // Desplazar todo el cuerpo hacia el suelo manteniendo armadura alineada
+        this.head.y += SITTING_Y_OFFSET;
+        this.head.z += SITTING_Z_OFFSET;
+
+        this.body.y += SITTING_Y_OFFSET;
+        this.body.z += SITTING_Z_OFFSET;
+        this.body.xRot = 0.08F + breath * 0.4F;
+
+        this.rightArm.y += SITTING_Y_OFFSET;
+        this.rightArm.z += SITTING_Z_OFFSET;
+        this.leftArm.y += SITTING_Y_OFFSET;
+        this.leftArm.z += SITTING_Z_OFFSET;
+
+        // Piernas apoyadas completamente horizontales sobre el suelo y ligeramente abiertas
+        this.rightLeg.y += SITTING_Y_OFFSET;
+        this.rightLeg.z += 0.2F;
+        this.rightLeg.xRot = -(float) (Math.PI / 2.0D);
+        this.rightLeg.yRot = 0.24F;
+        this.rightLeg.zRot = 0.05F;
+
+        this.leftLeg.y += SITTING_Y_OFFSET;
+        this.leftLeg.z += 0.2F;
+        this.leftLeg.xRot = -(float) (Math.PI / 2.0D);
+        this.leftLeg.yRot = -0.24F;
+        this.leftLeg.zRot = -0.05F;
+
+        // Brazos descansando sobre las rodillas si no están activos en combate (escudo/arco/ballesta/golpe)
+        boolean swinging = renderState.swingAnimation > 0.0F;
+        if (!swinging && isIdleArmPose(renderState.rightArmPose)) {
+            this.rightArm.xRot = -0.78F + breath;
+            this.rightArm.yRot = -0.10F;
+            this.rightArm.zRot = 0.12F;
+        }
+        if (!swinging && isIdleArmPose(renderState.leftArmPose)) {
+            this.leftArm.xRot = -0.78F - breath;
+            this.leftArm.yRot = 0.10F;
+            this.leftArm.zRot = -0.12F;
+        }
+    }
+
+    private static boolean isIdleArmPose(ArmPose pose) {
+        return pose == ArmPose.EMPTY || pose == ArmPose.ITEM;
     }
 }

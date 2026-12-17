@@ -1,50 +1,130 @@
 package org.moddy.bodyguard.entity;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.ItemTags;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.CrossbowAttackMob;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BlocksAttacks;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
+import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.moddy.bodyguard.entity.util.BodyguardArmorHandler;
+import org.moddy.bodyguard.Bodyguard;
+import org.moddy.bodyguard.config.BodyguardConfig;
+import org.moddy.bodyguard.data.BodyguardTrackerData;
 import org.moddy.bodyguard.entity.util.BodyguardDeathHandler;
 import org.moddy.bodyguard.entity.util.BodyguardDismantleHandler;
 import org.moddy.bodyguard.entity.util.BodyguardGoalHandler;
 import org.moddy.bodyguard.entity.util.BodyguardRegenHandler;
 import org.moddy.bodyguard.entity.util.BodyguardWeaponHandler;
+import org.moddy.bodyguard.menu.BodyguardMenu;
 
-public class BodyguardEntity extends TamableAnimal {
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.UUID;
+
+public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob {
 
     private static final EntityDataAccessor<Integer> DATA_VARIANT_ID =
             SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.INT);
 
+    private static final EntityDataAccessor<Integer> DATA_MODE_ID =
+            SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.INT);
+
+    private static final EntityDataAccessor<Boolean> DATA_CHARGING_CROSSBOW =
+            SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.BOOLEAN);
+
+    private static final EntityDataAccessor<Boolean> DATA_CHARGING_TRIDENT =
+            SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.BOOLEAN);
+
+    private static final EntityDimensions SITTING_DIMENSIONS =
+            EntityDimensions.scalable(0.6F, 1.325F).withEyeHeight(1.025F);
+
+    private static final Identifier SHIELD_SLOW_MODIFIER_ID =
+            Identifier.fromNamespaceAndPath(Bodyguard.MODID, "shield_blocking_slowdown");
+
+    private static final AttributeModifier SHIELD_SLOW_MODIFIER = new AttributeModifier(
+            SHIELD_SLOW_MODIFIER_ID,
+            -0.35D,
+            AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL
+    );
+
+    private static final double PATROL_ENGAGE_RADIUS_SQR = 14.0D * 14.0D;
+
     private int regenTimer = 0;
+    private boolean registeredInTracker = false;
+    private int shieldDisableTicks = 0;
+    private int shieldGuardTicks = 0;
+    private int shieldRecastCooldown = 0;
+    private int lowHealthParticleTicks = 0;
+    private int emeraldAuraTicks = 0;
+    private @Nullable BlockPos guardHome;
+    private final Set<UUID> guiViewers = new HashSet<>();
 
     public BodyguardEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
         this.setCanPickUpLoot(true);
+    }
+
+    @Override
+    protected @NotNull EntityDimensions getDefaultDimensions(@NotNull Pose pose) {
+        if (pose == Pose.SITTING) {
+            return SITTING_DIMENSIONS;
+        }
+        return super.getDefaultDimensions(pose);
+    }
+
+    @Override
+    protected @NotNull Component getTypeName() {
+        return Component.translatable(this.getVariant().getTranslationKey());
     }
 
     @Override
@@ -54,18 +134,281 @@ public class BodyguardEntity extends TamableAnimal {
 
     @Override
     public boolean causeFallDamage(double fallDistance, float damageMultiplier, @NotNull DamageSource damageSource) {
-        if (!this.getVariant().isFallDamage()) {
+        if (this.getVariant().isFallDamageImmune()) {
             return false;
         }
         return super.causeFallDamage(fallDistance, damageMultiplier, damageSource);
     }
 
     @Override
-    public boolean wantsToPickUp(@NotNull ServerLevel level, @NotNull ItemStack stack) {
-        if (this.isOrderedToSit()) {
+    public boolean hurtServer(@NotNull ServerLevel level, @NotNull DamageSource source, float amount) {
+        if (BodyguardConfig.PREVENT_FRIENDLY_FIRE.get() && isAlliedAttacker(source.getEntity())) {
             return false;
         }
-        return isArmor(stack) || stack.is(ItemTags.SWORDS);
+
+        boolean wasBlocking = this.isBlocking();
+        ItemStack blockingItem = wasBlocking ? this.getItemBlockingWith() : null;
+        boolean hadTotemInOffhand = this.getOffhandItem().is(Items.TOTEM_OF_UNDYING);
+
+        boolean hurt = super.hurtServer(level, source, amount);
+
+        // Avisar al dueño si un Tótem de Inmortalidad salvó al guardaespaldas
+        if (hadTotemInOffhand && !this.getOffhandItem().is(Items.TOTEM_OF_UNDYING) && this.isAlive()) {
+            if (this.getOwner() instanceof Player ownerPlayer) {
+                ownerPlayer.sendOverlayMessage(Component.translatable("message.bodyguard.totem_saved", this.getDisplayName()));
+            }
+        }
+
+        if (wasBlocking) {
+            float disableSeconds = source.getDirectEntity() instanceof LivingEntity attacker
+                    ? attacker.getSecondsToDisableBlocking()
+                    : 0.0F;
+            if (disableSeconds > 0.0F && blockingItem != null) {
+                BlocksAttacks blocksAttacks = blockingItem.get(DataComponents.BLOCKS_ATTACKS);
+                float scale = blocksAttacks != null ? blocksAttacks.disableCooldownScale() : 1.0F;
+                int cooldown = Math.round(disableSeconds * scale * 20.0F);
+                this.shieldDisableTicks = Math.max(cooldown, 20);
+                this.shieldGuardTicks = 0;
+                this.stopUsingItem();
+            } else if (!hurt) {
+                // Golpe bloqueado con éxito: abrir rápidamente ventana de contraataque
+                this.shieldGuardTicks = Math.min(this.shieldGuardTicks, 4);
+                this.shieldRecastCooldown = 12;
+            }
+        } else if (hurt && this.canUseShield() && source.getEntity() instanceof LivingEntity) {
+            // Reaccionar levantando el escudo tras recibir un golpe
+            boolean lowHealth = this.getHealth() < this.getMaxHealth() * 0.45F;
+            this.shieldGuardTicks = Math.max(this.shieldGuardTicks, lowHealth ? 26 : 16);
+        }
+
+        return hurt;
+    }
+
+    public @Nullable InteractionHand getShieldHand() {
+        if (this.getOffhandItem().has(DataComponents.BLOCKS_ATTACKS)) {
+            return InteractionHand.OFF_HAND;
+        }
+        if (this.getMainHandItem().has(DataComponents.BLOCKS_ATTACKS)) {
+            return InteractionHand.MAIN_HAND;
+        }
+        return null;
+    }
+
+    public boolean hasShield() {
+        return getShieldHand() != null;
+    }
+
+    public boolean canUseShield() {
+        return hasShield() && this.shieldDisableTicks <= 0;
+    }
+
+    public boolean isUsingShield() {
+        return this.isUsingItem() && this.getUseItem().has(DataComponents.BLOCKS_ATTACKS);
+    }
+
+    public boolean shouldHoldShieldInMelee() {
+        return this.shieldGuardTicks > 0 && this.canUseShield();
+    }
+
+    public void onMeleeAttackPerformed() {
+        if (this.canUseShield() && this.shieldRecastCooldown <= 0) {
+            boolean lowHealth = this.getHealth() < this.getMaxHealth() * 0.45F;
+            this.shieldGuardTicks = lowHealth ? 24 : 15;
+            this.shieldRecastCooldown = lowHealth ? 26 : 32;
+        }
+    }
+
+    public boolean isHoldingRangedWeapon() {
+        return BodyguardWeaponHandler.isRangedWeapon(this.getMainHandItem());
+    }
+
+    public boolean isChargingCrossbow() {
+        return this.entityData.get(DATA_CHARGING_CROSSBOW);
+    }
+
+    @Override
+    public void setChargingCrossbow(boolean isCharging) {
+        this.entityData.set(DATA_CHARGING_CROSSBOW, isCharging);
+    }
+
+    @Override
+    public void onCrossbowAttackPerformed() {
+        this.noActionTime = 0;
+    }
+
+    @Override
+    public @NotNull ItemStack getProjectile(@NotNull ItemStack weaponStack) {
+        return new ItemStack(Items.ARROW);
+    }
+
+    @Override
+    public void performRangedAttack(@NotNull LivingEntity target, float power) {
+        if (this.isHolding(stack -> stack.getItem() instanceof CrossbowItem)) {
+            this.performCrossbowAttack(this, 1.6F);
+            return;
+        }
+
+        InteractionHand bowHand = ProjectileUtil.getWeaponHoldingHand(this, item -> item instanceof BowItem);
+        ItemStack bowStack = this.getItemInHand(bowHand);
+        ItemStack arrowStack = this.getProjectile(bowStack);
+        AbstractArrow arrow = ProjectileUtil.getMobArrow(this, arrowStack, power, bowStack);
+        if (bowStack.getItem() instanceof BowItem bow) {
+            arrow = bow.customArrow(arrow);
+        }
+
+        double xd = target.getX() - this.getX();
+        double yd = target.getY(0.3333333333333333D) - arrow.getY();
+        double zd = target.getZ() - this.getZ();
+        double distanceToTarget = Math.sqrt(xd * xd + zd * zd);
+
+        if (this.level() instanceof ServerLevel serverLevel) {
+            Projectile.spawnProjectileUsingShoot(
+                    arrow,
+                    serverLevel,
+                    arrowStack,
+                    xd,
+                    yd + distanceToTarget * arrow.getTrajectoryCorrectionFactor(),
+                    zd,
+                    1.6F,
+                    this.rangedAttackUncertainty(serverLevel)
+            );
+        }
+
+        this.playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F));
+    }
+
+    public boolean isChargingTrident() {
+        return this.entityData.get(DATA_CHARGING_TRIDENT);
+    }
+
+    public void setChargingTrident(boolean charging) {
+        this.entityData.set(DATA_CHARGING_TRIDENT, charging);
+    }
+
+    public void throwTridentAt(@NotNull LivingEntity target) {
+        ItemStack mainHand = this.getMainHandItem();
+        ItemStack tridentCopy = mainHand.is(Items.TRIDENT) ? mainHand.copy() : new ItemStack(Items.TRIDENT);
+        ThrownTrident trident = new ThrownTrident(this.level(), this, tridentCopy);
+        trident.pickup = AbstractArrow.Pickup.DISALLOWED;
+
+        double xd = target.getX() - this.getX();
+        double yd = target.getY(0.3333333333333333D) - trident.getY();
+        double zd = target.getZ() - this.getZ();
+        double distanceToTarget = Math.sqrt(xd * xd + zd * zd);
+
+        if (this.level() instanceof ServerLevel serverLevel) {
+            Projectile.spawnProjectileUsingShoot(
+                    trident,
+                    serverLevel,
+                    tridentCopy,
+                    xd,
+                    yd + distanceToTarget * trident.getTrajectoryCorrectionFactor(),
+                    zd,
+                    1.6F,
+                    this.rangedAttackUncertainty(serverLevel)
+            );
+        }
+
+        this.playSound(SoundEvents.DROWNED_SHOOT, 1.0F, 1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F));
+    }
+
+    @Override
+    public void thunderHit(@NotNull ServerLevel level, @NotNull LightningBolt lightningBolt) {
+        // Pasiva de Cobre: conductor eléctrico inmune a rayos que entra en sobrecarga
+        if (this.getVariant() == BodyguardVariant.COPPER) {
+            this.addEffect(new MobEffectInstance(MobEffects.SPEED, 300, 1));
+            this.addEffect(new MobEffectInstance(MobEffects.STRENGTH, 300, 1));
+            level.sendParticles(
+                    ParticleTypes.ELECTRIC_SPARK,
+                    this.getX(),
+                    this.getY() + 1.0D,
+                    this.getZ(),
+                    20,
+                    0.5D,
+                    0.7D,
+                    0.5D,
+                    0.15D
+            );
+            if (this.getOwner() instanceof Player ownerPlayer) {
+                ownerPlayer.sendOverlayMessage(Component.translatable("message.bodyguard.copper_supercharged", this.getDisplayName()));
+            }
+            return;
+        }
+        super.thunderHit(level, lightningBolt);
+    }
+
+    public @Nullable BlockPos getGuardHome() {
+        return this.guardHome;
+    }
+
+    public void setGuardHome(@Nullable BlockPos pos) {
+        this.guardHome = pos != null ? pos.immutable() : null;
+    }
+
+    public boolean isWithinPatrolRange(LivingEntity target) {
+        if (this.getMode() != BodyguardMode.PATROL || this.guardHome == null) {
+            return true;
+        }
+        return target.distanceToSqr(Vec3.atBottomCenterOf(this.guardHome)) <= PATROL_ENGAGE_RADIUS_SQR;
+    }
+
+    private boolean isAlliedAttacker(@Nullable Entity attacker) {
+        if (attacker == null) {
+            return false;
+        }
+        if (attacker instanceof LivingEntity living && this.isOwnedBy(living)) {
+            return true;
+        }
+        EntityReference<LivingEntity> myOwner = this.getOwnerReference();
+        if (myOwner != null && attacker instanceof TamableAnimal otherTamable) {
+            EntityReference<LivingEntity> otherOwner = otherTamable.getOwnerReference();
+            return otherOwner != null && myOwner.getUUID().equals(otherOwner.getUUID());
+        }
+        return false;
+    }
+
+    @Override
+    public boolean canAttack(@NotNull LivingEntity target) {
+        if (this.getMode() == BodyguardMode.PASSIVE) {
+            return false;
+        }
+        if (isAlliedAttacker(target)) {
+            return false;
+        }
+        return super.canAttack(target);
+    }
+
+    @Override
+    public boolean wantsToAttack(@NotNull LivingEntity target, @NotNull LivingEntity owner) {
+        if (this.getMode() == BodyguardMode.PASSIVE) {
+            return false;
+        }
+        if (target == owner || isAlliedAttacker(target)) {
+            return false;
+        }
+        if (target instanceof Creeper && !BodyguardConfig.ATTACK_CREEPERS.get()) {
+            return false;
+        }
+        return super.wantsToAttack(target, owner);
+    }
+
+    @Override
+    public boolean wantsToPickUp(@NotNull ServerLevel level, @NotNull ItemStack stack) {
+        if (this.isOrderedToSit() || this.getMode() == BodyguardMode.STAY) {
+            return false;
+        }
+        if (BodyguardWeaponHandler.isOffhandGear(stack)) {
+            return this.getOffhandItem().isEmpty();
+        }
+        return isArmor(stack) || BodyguardWeaponHandler.isWeapon(stack);
+    }
+
+    @Override
+    public @NotNull EquipmentSlot getEquipmentSlotForItem(@NotNull ItemStack stack) {
+        if (BodyguardWeaponHandler.isOffhandGear(stack)) {
+            return EquipmentSlot.OFFHAND;
+        }
+        return super.getEquipmentSlotForItem(stack);
     }
 
     @Override
@@ -74,16 +417,20 @@ public class BodyguardEntity extends TamableAnimal {
             return true;
         }
 
-        if (candidate.is(ItemTags.SWORDS) && existing.is(ItemTags.SWORDS)) {
-            double candidateDamage = getAttributeValue(candidate, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
-            double existingDamage = getAttributeValue(existing, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
-            return candidateDamage > existingDamage;
+        if (slot == EquipmentSlot.OFFHAND) {
+            return false;
+        }
+
+        if (BodyguardWeaponHandler.isWeapon(candidate) && BodyguardWeaponHandler.isWeapon(existing)) {
+            double candidateScore = getWeaponScore(candidate);
+            double existingScore = getWeaponScore(existing);
+            return candidateScore > existingScore;
         }
 
         if (isArmor(candidate) && isArmor(existing)) {
-            double candidateArmorDef = getAttributeValue(candidate, slot, Attributes.ARMOR);
-            double existingArmorDef = getAttributeValue(existing, slot, Attributes.ARMOR);
-            return candidateArmorDef > existingArmorDef;
+            double candidateScore = getArmorScore(candidate, slot);
+            double existingScore = getArmorScore(existing, slot);
+            return candidateScore > existingScore;
         }
 
         return super.canReplaceCurrentItem(candidate, existing, slot);
@@ -92,6 +439,31 @@ public class BodyguardEntity extends TamableAnimal {
     private static boolean isArmor(ItemStack stack) {
         Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
         return equippable != null && equippable.slot().getType() == EquipmentSlot.Type.HUMANOID_ARMOR;
+    }
+
+    private double getWeaponScore(ItemStack stack) {
+        double base = BodyguardWeaponHandler.isRangedWeapon(stack)
+                ? 8.0D
+                : getAttributeValue(stack, EquipmentSlot.MAINHAND, Attributes.ATTACK_DAMAGE);
+        return base + getEnchantmentScore(stack) * 1.5D;
+    }
+
+    private double getArmorScore(ItemStack stack, EquipmentSlot slot) {
+        double armor = getAttributeValue(stack, slot, Attributes.ARMOR);
+        double toughness = getAttributeValue(stack, slot, Attributes.ARMOR_TOUGHNESS);
+        return armor + toughness * 1.5D + getEnchantmentScore(stack) * 1.5D;
+    }
+
+    private static double getEnchantmentScore(ItemStack stack) {
+        ItemEnchantments enchantments = stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
+        if (enchantments.isEmpty()) {
+            return 0.0D;
+        }
+        double score = 0.0D;
+        for (var entry : enchantments.entrySet()) {
+            score += entry.getIntValue();
+        }
+        return score;
     }
 
     private double getAttributeValue(ItemStack stack, EquipmentSlot slot, Holder<Attribute> attribute) {
@@ -111,13 +483,18 @@ public class BodyguardEntity extends TamableAnimal {
                 .add(Attributes.MAX_HEALTH, 40.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.25D)
                 .add(Attributes.ATTACK_DAMAGE, 6.0D)
-                .add(Attributes.ARMOR, 4.0D);
+                .add(Attributes.ARMOR, 4.0D)
+                .add(Attributes.ARMOR_TOUGHNESS, 0.0D)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 0.2D);
     }
 
     @Override
     protected void defineSynchedData(SynchedEntityData.@NotNull Builder builder) {
         super.defineSynchedData(builder);
         builder.define(DATA_VARIANT_ID, BodyguardVariant.IRON.getId());
+        builder.define(DATA_MODE_ID, BodyguardMode.FOLLOW.getId());
+        builder.define(DATA_CHARGING_CROSSBOW, false);
+        builder.define(DATA_CHARGING_TRIDENT, false);
     }
 
     public BodyguardVariant getVariant() {
@@ -127,22 +504,30 @@ public class BodyguardEntity extends TamableAnimal {
     public void setVariant(BodyguardVariant variant) {
         this.entityData.set(DATA_VARIANT_ID, variant.getId());
         this.applyVariantAttributes(variant, true);
-        this.setCustomName(Component.literal(formatVariantName(variant)));
+        this.setCustomName(Component.translatable(variant.getTranslationKey()));
     }
 
-    private static String formatVariantName(BodyguardVariant variant) {
-        String rawName = variant.getSerializedName().replace("_core", "").replace("_", " ");
-        StringBuilder formattedName = new StringBuilder();
+    public BodyguardMode getMode() {
+        return BodyguardMode.byId(this.entityData.get(DATA_MODE_ID));
+    }
 
-        for (String word : rawName.split("\\s+")) {
-            if (!word.isEmpty()) {
-                formattedName.append(Character.toUpperCase(word.charAt(0)))
-                        .append(word.substring(1).toLowerCase())
-                        .append(" ");
-            }
+    public void setMode(BodyguardMode mode) {
+        this.entityData.set(DATA_MODE_ID, mode.getId());
+        boolean shouldSit = mode == BodyguardMode.STAY;
+        this.setOrderedToSit(shouldSit);
+        this.setPose(shouldSit ? Pose.SITTING : Pose.STANDING);
+        this.refreshDimensions();
+
+        if (mode == BodyguardMode.PATROL) {
+            this.setGuardHome(this.blockPosition());
         }
-
-        return formattedName.toString().trim() + " Bodyguard";
+        if (shouldSit) {
+            this.jumping = false;
+            this.navigation.stop();
+        }
+        if (mode == BodyguardMode.PASSIVE || shouldSit) {
+            this.setTarget(null);
+        }
     }
 
     private void applyVariantAttributes(BodyguardVariant variant, boolean resetHealth) {
@@ -150,11 +535,15 @@ public class BodyguardEntity extends TamableAnimal {
         AttributeInstance damage = this.getAttribute(Attributes.ATTACK_DAMAGE);
         AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
         AttributeInstance armor = this.getAttribute(Attributes.ARMOR);
+        AttributeInstance toughness = this.getAttribute(Attributes.ARMOR_TOUGHNESS);
+        AttributeInstance knockbackRes = this.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
 
         if (health != null) health.setBaseValue(variant.getMaxHealth());
         if (damage != null) damage.setBaseValue(variant.getAttackDamage());
         if (speed != null) speed.setBaseValue(variant.getMovementSpeed());
         if (armor != null) armor.setBaseValue(variant.getArmor());
+        if (toughness != null) toughness.setBaseValue(variant.getArmorToughness());
+        if (knockbackRes != null) knockbackRes.setBaseValue(variant.getKnockbackResistance());
 
         if (resetHealth) {
             this.setHealth((float) variant.getMaxHealth());
@@ -171,9 +560,26 @@ public class BodyguardEntity extends TamableAnimal {
 
     @Override
     public @NotNull InteractionResult mobInteract(@NotNull Player player, @NotNull InteractionHand hand) {
-        InteractionResult armorResult = BodyguardArmorHandler.tryEquipArmor(this, player, hand);
-        if (armorResult != InteractionResult.PASS) {
-            return armorResult;
+        // Reclamar guardaespaldas sin dueño (invocados con Spawn Egg o /summon)
+        if (!this.isTame() && hand == InteractionHand.MAIN_HAND && player.getItemInHand(hand).isEmpty()) {
+            if (this.level() instanceof ServerLevel serverLevel) {
+                int maxBodyguards = BodyguardConfig.MAX_BODYGUARDS_PER_PLAYER.get();
+                int activeCount = BodyguardTrackerData.get(serverLevel).getActiveCount(serverLevel, player.getUUID());
+                if (activeCount >= maxBodyguards) {
+                    player.sendOverlayMessage(Component.translatable("message.bodyguard.limit_reached", maxBodyguards));
+                    return InteractionResult.SUCCESS;
+                }
+                this.tame(player);
+                BodyguardTrackerData.get(serverLevel).register(player.getUUID(), this.getUUID());
+                this.registeredInTracker = true;
+                player.sendOverlayMessage(Component.translatable("message.bodyguard.claimed"));
+            }
+            return InteractionResult.SUCCESS;
+        }
+
+        InteractionResult healResult = BodyguardRegenHandler.tryManualHeal(this, player, hand);
+        if (healResult != InteractionResult.PASS) {
+            return healResult;
         }
 
         InteractionResult dismantleResult = BodyguardDismantleHandler.tryDismantle(this, player, hand);
@@ -181,19 +587,30 @@ public class BodyguardEntity extends TamableAnimal {
             return dismantleResult;
         }
 
-        InteractionResult weaponResult = BodyguardWeaponHandler.tryEquipWeapon(this, player, hand);
-        if (weaponResult != InteractionResult.PASS) {
-            return weaponResult;
-        }
-
-        if (this.isOwnedBy(player)) {
-            if (!this.level().isClientSide()) {
-                this.setOrderedToSit(!this.isOrderedToSit());
-                this.jumping = false;
-                this.navigation.stop();
-                this.setTarget(null);
+        if (this.isOwnedBy(player) && hand == InteractionHand.MAIN_HAND) {
+            // Shift + clic derecho abre la GUI de gestión (incluso sosteniendo armas o armaduras)
+            if (player.isShiftKeyDown()) {
+                if (player instanceof ServerPlayer serverPlayer) {
+                    serverPlayer.openMenu(
+                            new SimpleMenuProvider(
+                                    (containerId, playerInv, p) -> new BodyguardMenu(containerId, playerInv, this),
+                                    this.getDisplayName()
+                            ),
+                            buf -> buf.writeVarInt(this.getId())
+                    );
+                }
+                return InteractionResult.SUCCESS;
             }
-            return InteractionResult.SUCCESS;
+
+            // Clic derecho con mano vacía alterna el modo rápidamente
+            if (player.getItemInHand(hand).isEmpty()) {
+                if (!this.level().isClientSide()) {
+                    BodyguardMode nextMode = this.getMode().next();
+                    this.setMode(nextMode);
+                    player.sendOverlayMessage(Component.translatable(nextMode.getTranslationKey()));
+                }
+                return InteractionResult.SUCCESS;
+            }
         }
 
         return super.mobInteract(player, hand);
@@ -201,20 +618,210 @@ public class BodyguardEntity extends TamableAnimal {
 
     @Override
     public void die(@NotNull DamageSource damageSource) {
+        unregisterFromTracker();
         BodyguardDeathHandler.handleDeath(this, damageSource);
         super.die(damageSource);
     }
 
     @Override
+    public void remove(@NotNull RemovalReason reason) {
+        if (reason.shouldDestroy()) {
+            unregisterFromTracker();
+        }
+        super.remove(reason);
+    }
+
+    public void unregisterFromTracker() {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            EntityReference<LivingEntity> ownerRef = this.getOwnerReference();
+            if (ownerRef != null) {
+                BodyguardTrackerData.get(serverLevel).unregister(ownerRef.getUUID(), this.getUUID());
+            } else {
+                BodyguardTrackerData.get(serverLevel).unregister(this.getUUID());
+            }
+            this.registeredInTracker = false;
+        }
+    }
+
+    public void openGuiFor(Player player) {
+        this.guiViewers.add(player.getUUID());
+        this.navigation.stop();
+        this.jumping = false;
+    }
+
+    public void closeGuiFor(Player player) {
+        this.guiViewers.remove(player.getUUID());
+    }
+
+    public boolean isGuiOpen() {
+        return !this.guiViewers.isEmpty();
+    }
+
+    public @Nullable Player getGuiViewer() {
+        if (this.guiViewers.isEmpty()) {
+            return null;
+        }
+        for (UUID viewerId : this.guiViewers) {
+            Player player = this.level().getPlayerByUUID(viewerId);
+            if (player != null) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    private void pruneGuiViewers(ServerLevel serverLevel) {
+        if (this.guiViewers.isEmpty()) {
+            return;
+        }
+        Iterator<UUID> it = this.guiViewers.iterator();
+        while (it.hasNext()) {
+            UUID id = it.next();
+            Player player = serverLevel.getPlayerByUUID(id);
+            if (player == null
+                    || !player.isAlive()
+                    || !(player.containerMenu instanceof BodyguardMenu menu)
+                    || menu.getBodyguard() != this) {
+                it.remove();
+            }
+        }
+    }
+
+    @Override
     public void tick() {
         super.tick();
+
+        // Sincronizar pose/hitbox de sentado tanto en cliente como en servidor
+        Pose desiredPose = this.isOrderedToSit() ? Pose.SITTING : Pose.STANDING;
+        if (this.getPose() != desiredPose && this.isAlive() && !this.isSleeping()) {
+            this.setPose(desiredPose);
+            this.refreshDimensions();
+        }
+
+        if (this.level() instanceof ServerLevel serverLevel) {
+            pruneGuiViewers(serverLevel);
+            if (!this.registeredInTracker && this.isAlive()) {
+                EntityReference<LivingEntity> ownerRef = this.getOwnerReference();
+                if (ownerRef != null) {
+                    UUID ownerId = ownerRef.getUUID();
+                    BodyguardTrackerData.get(serverLevel).register(ownerId, this.getUUID());
+                    this.registeredInTracker = true;
+                }
+            }
+
+            if (this.shieldDisableTicks > 0) {
+                this.shieldDisableTicks--;
+                if (this.isUsingShield()) {
+                    this.stopUsingItem();
+                }
+            }
+            if (this.shieldGuardTicks > 0) {
+                this.shieldGuardTicks--;
+            }
+            if (this.shieldRecastCooldown > 0) {
+                this.shieldRecastCooldown--;
+            }
+            if (this.isUsingShield() && !this.hasShield()) {
+                this.stopUsingItem();
+            }
+
+            // Ralentización realista al avanzar con el escudo levantado
+            updateShieldSlowdownModifier();
+
+            // Pasiva de Esmeralda: Aura curativa sutil para el dueño cercano si está herido
+            if (this.isAlive() && this.getVariant() == BodyguardVariant.EMERALD) {
+                this.emeraldAuraTicks++;
+                if (this.emeraldAuraTicks >= 100) {
+                    this.emeraldAuraTicks = 0;
+                    LivingEntity owner = this.getOwner();
+                    if (owner != null && owner.isAlive()
+                            && owner.level() == serverLevel
+                            && owner.getHealth() < owner.getMaxHealth()
+                            && this.distanceToSqr(owner) <= 100.0D) {
+                        owner.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0, true, true));
+                        serverLevel.sendParticles(
+                                ParticleTypes.HAPPY_VILLAGER,
+                                owner.getX(),
+                                owner.getY() + 1.0D,
+                                owner.getZ(),
+                                5,
+                                0.35D,
+                                0.4D,
+                                0.35D,
+                                0.02D
+                        );
+                    }
+                }
+            }
+
+            // Indicador visual sutil cuando tiene poca vida (< 30%)
+            if (this.isAlive() && this.getHealth() < this.getMaxHealth() * 0.30F) {
+                this.lowHealthParticleTicks++;
+                if (this.lowHealthParticleTicks >= 18) {
+                    this.lowHealthParticleTicks = 0;
+                    serverLevel.sendParticles(
+                            ParticleTypes.SMOKE,
+                            this.getX(),
+                            this.getY() + this.getBbHeight() * 0.7D,
+                            this.getZ(),
+                            2,
+                            0.25D,
+                            0.2D,
+                            0.25D,
+                            0.01D
+                    );
+                }
+            } else {
+                this.lowHealthParticleTicks = 0;
+            }
+        }
+
         this.regenTimer = BodyguardRegenHandler.handleRegeneration(this, this.regenTimer);
+    }
+
+    private void updateShieldSlowdownModifier() {
+        AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed == null) {
+            return;
+        }
+        boolean shouldSlow = this.isUsingShield();
+        boolean hasModifier = speed.hasModifier(SHIELD_SLOW_MODIFIER_ID);
+        if (shouldSlow && !hasModifier) {
+            speed.addTransientModifier(SHIELD_SLOW_MODIFIER);
+        } else if (!shouldSlow && hasModifier) {
+            speed.removeModifier(SHIELD_SLOW_MODIFIER_ID);
+        }
+    }
+
+    @Override
+    protected @Nullable SoundEvent getHurtSound(@NotNull DamageSource source) {
+        return this.getVariant().getHurtSound();
+    }
+
+    @Override
+    protected @Nullable SoundEvent getDeathSound() {
+        return this.getVariant().getDeathSound();
+    }
+
+    @Override
+    protected void playStepSound(@NotNull BlockPos pos, @NotNull BlockState blockState) {
+        this.playSound(this.getVariant().getStepSound(), 0.45F, 1.0F);
     }
 
     @Override
     protected void addAdditionalSaveData(@NotNull ValueOutput output) {
         super.addAdditionalSaveData(output);
         output.putInt("Variant", this.getVariant().getId());
+        output.putInt("Mode", this.getMode().getId());
+        output.putInt("RegenTimer", this.regenTimer);
+        if (this.guardHome != null) {
+            output.putBoolean("HasGuardHome", true);
+            output.putInt("GuardHomeX", this.guardHome.getX());
+            output.putInt("GuardHomeY", this.guardHome.getY());
+            output.putInt("GuardHomeZ", this.guardHome.getZ());
+        } else {
+            output.putBoolean("HasGuardHome", false);
+        }
     }
 
     @Override
@@ -224,8 +831,28 @@ public class BodyguardEntity extends TamableAnimal {
         this.entityData.set(DATA_VARIANT_ID, variant.getId());
         this.applyVariantAttributes(variant, false);
         if (!this.hasCustomName()) {
-            this.setCustomName(Component.literal(formatVariantName(variant)));
+            this.setCustomName(Component.translatable(variant.getTranslationKey()));
         }
+
+        int defaultModeId = this.isOrderedToSit() ? BodyguardMode.STAY.getId() : BodyguardMode.FOLLOW.getId();
+        BodyguardMode mode = BodyguardMode.byId(input.getIntOr("Mode", defaultModeId));
+        this.entityData.set(DATA_MODE_ID, mode.getId());
+        boolean shouldSit = mode == BodyguardMode.STAY;
+        this.setOrderedToSit(shouldSit);
+        this.setPose(shouldSit ? Pose.SITTING : Pose.STANDING);
+        this.refreshDimensions();
+
+        if (input.getBooleanOr("HasGuardHome", false)) {
+            this.guardHome = new BlockPos(
+                    input.getIntOr("GuardHomeX", this.blockPosition().getX()),
+                    input.getIntOr("GuardHomeY", this.blockPosition().getY()),
+                    input.getIntOr("GuardHomeZ", this.blockPosition().getZ())
+            );
+        } else {
+            this.guardHome = mode == BodyguardMode.PATROL ? this.blockPosition() : null;
+        }
+
+        this.regenTimer = Math.max(0, input.getIntOr("RegenTimer", 0));
     }
 
     @Override

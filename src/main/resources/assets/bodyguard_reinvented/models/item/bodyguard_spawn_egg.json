@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "bodyguard_reinvented:item/bodyguard_spawn_egg"
+  }
+}

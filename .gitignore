@@ -3,6 +3,7 @@
 /.idea/
 /run/
 /run-data/
+/local.properties
 /runClient.launch
 /runData.launch
 /runGameTestServer.launch

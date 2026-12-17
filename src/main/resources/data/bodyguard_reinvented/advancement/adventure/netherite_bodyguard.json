@@ -1,0 +1,35 @@
+{
+  "parent": "bodyguard_reinvented:adventure/summon_bodyguard",
+  "criteria": {
+    "summoned_netherite_bodyguard": {
+      "conditions": {
+        "entity": {
+          "type": "minecraft:entity_properties",
+          "entity": "this",
+          "predicate": {
+            "minecraft:entity_type": "bodyguard_reinvented:bodyguard",
+            "minecraft:nbt": "{Variant:5}"
+          }
+        }
+      },
+      "trigger": "minecraft:summoned_entity"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.bodyguard_reinvented.netherite_bodyguard.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "id": "minecraft:netherite_block"
+    },
+    "title": {
+      "translate": "advancements.bodyguard_reinvented.netherite_bodyguard.title"
+    }
+  },
+  "requirements": [
+    [
+      "summoned_netherite_bodyguard"
+    ]
+  ]
+}
