@@ -2,6 +2,7 @@ package org.moddy.bodyguard.entity.util;
 
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -62,7 +63,7 @@ public class BodyguardArmorHandler {
             }
 
             // D. Reproducir el sonido correspondiente a la armadura equipada
-            SoundEvent equipSound = equippable.equipSound().orElseThrow().get();
+            SoundEvent equipSound = equippable.equipSound().orElse(SoundEvents.ARMOR_EQUIP_GENERIC).value();
             level.playSound(
                     null,
                     bodyguard.blockPosition(),

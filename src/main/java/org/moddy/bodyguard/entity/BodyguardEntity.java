@@ -126,8 +126,11 @@ public class BodyguardEntity extends TamableAnimal {
 
     public void setVariant(BodyguardVariant variant) {
         this.entityData.set(DATA_VARIANT_ID, variant.getId());
-        this.applyVariantAttributes(variant);
+        this.applyVariantAttributes(variant, true);
+        this.setCustomName(Component.literal(formatVariantName(variant)));
+    }
 
+    private static String formatVariantName(BodyguardVariant variant) {
         String rawName = variant.getSerializedName().replace("_core", "").replace("_", " ");
         StringBuilder formattedName = new StringBuilder();
 
@@ -139,11 +142,10 @@ public class BodyguardEntity extends TamableAnimal {
             }
         }
 
-        String finalName = formattedName.toString().trim() + " Bodyguard";
-        this.setCustomName(Component.literal(finalName));
+        return formattedName.toString().trim() + " Bodyguard";
     }
 
-    private void applyVariantAttributes(BodyguardVariant variant) {
+    private void applyVariantAttributes(BodyguardVariant variant, boolean resetHealth) {
         AttributeInstance health = this.getAttribute(Attributes.MAX_HEALTH);
         AttributeInstance damage = this.getAttribute(Attributes.ATTACK_DAMAGE);
         AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -154,7 +156,11 @@ public class BodyguardEntity extends TamableAnimal {
         if (speed != null) speed.setBaseValue(variant.getMovementSpeed());
         if (armor != null) armor.setBaseValue(variant.getArmor());
 
-        this.setHealth((float) variant.getMaxHealth());
+        if (resetHealth) {
+            this.setHealth((float) variant.getMaxHealth());
+        } else if (this.getHealth() > this.getMaxHealth()) {
+            this.setHealth(this.getMaxHealth());
+        }
     }
 
     @Override
@@ -214,7 +220,12 @@ public class BodyguardEntity extends TamableAnimal {
     @Override
     protected void readAdditionalSaveData(@NotNull ValueInput input) {
         super.readAdditionalSaveData(input);
-        this.setVariant(BodyguardVariant.byId(input.getIntOr("Variant", BodyguardVariant.IRON.getId())));
+        BodyguardVariant variant = BodyguardVariant.byId(input.getIntOr("Variant", BodyguardVariant.IRON.getId()));
+        this.entityData.set(DATA_VARIANT_ID, variant.getId());
+        this.applyVariantAttributes(variant, false);
+        if (!this.hasCustomName()) {
+            this.setCustomName(Component.literal(formatVariantName(variant)));
+        }
     }
 
     @Override

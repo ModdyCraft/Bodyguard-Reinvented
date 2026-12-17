@@ -16,8 +16,8 @@ public class BodyguardGoalHandler {
         entity.goalSelector.addGoal(2, new SitWhenOrderedToGoal(entity));
         entity.goalSelector.addGoal(3, new MeleeAttackGoal(entity, 1.2D, true));
 
-        // Seguir al dueño manteniendo distancia
-        entity.goalSelector.addGoal(4, new FollowOwnerGoal(entity, 1.0D, 6.0F, 10.0F));
+        // Seguir al dueño manteniendo distancia (empieza a seguir a 10 bloques, se detiene a 6)
+        entity.goalSelector.addGoal(4, new FollowOwnerGoal(entity, 1.0D, 10.0F, 6.0F));
 
         entity.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(entity, 1.0D));
         entity.goalSelector.addGoal(6, new LookAtPlayerGoal(entity, Player.class, 8.0F));
