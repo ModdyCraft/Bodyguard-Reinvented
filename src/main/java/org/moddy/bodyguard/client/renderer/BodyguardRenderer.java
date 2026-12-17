@@ -14,7 +14,6 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TridentItem;
 import org.jetbrains.annotations.NotNull;
-import org.moddy.bodyguard.Bodyguard;
 import org.moddy.bodyguard.client.model.BodyguardModel;
 import org.moddy.bodyguard.entity.BodyguardEntity;
 
@@ -72,12 +71,12 @@ public class BodyguardRenderer extends HumanoidMobRenderer<BodyguardEntity, Body
     @Override
     public void extractRenderState(@NotNull BodyguardEntity entity, @NotNull BodyguardRenderState state, float partialTick) {
         super.extractRenderState(entity, state, partialTick);
-        state.variant = entity.getVariant();
+        state.texture = entity.getBodyguardType().getTexture();
         state.isSitting = entity.isOrderedToSit();
     }
 
     @Override
     public @NotNull Identifier getTextureLocation(@NotNull BodyguardRenderState state) {
-        return Identifier.fromNamespaceAndPath(Bodyguard.MODID, state.variant.getTexturePath());
+        return state.texture;
     }
 }

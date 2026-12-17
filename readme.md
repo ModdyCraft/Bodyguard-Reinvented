@@ -118,6 +118,131 @@ Edit `config/bodyguard_reinvented-common.toml` to tune the mod for singleplayer 
 
 ---
 
+## 🧩 Developer & Addon API
+
+**Bodyguard Reinvented** can be used as a library dependency so other mods can add **custom bodyguard variants, custom 64×64 skins, custom core blocks, and full lifecycle/combat behaviors** with minimal boilerplate.
+
+### 1. Add as a Dependency
+
+#### Option A — Modrinth Maven (`build.gradle`)
+```groovy
+repositories {
+    maven { url = 'https://api.modrinth.com/maven' }
+}
+
+dependencies {
+    implementation 'maven.modrinth:bodyguard-reinvented:1.0.3'
+}
+```
+
+#### Option B — Local Maven (`./gradlew publishToMavenLocal`)
+Publish this project locally (`./gradlew publishToMavenLocal`), then add to your addon's `build.gradle`:
+```groovy
+repositories {
+    mavenLocal()
+}
+
+dependencies {
+    implementation 'org.moddy.bodyguard:bodyguard-reinvented:1.0.3'
+}
+```
+
+And declare the dependency in your addon's `META-INF/mods.toml`:
+```toml
+[[dependencies.your_modid]]
+modId="bodyguard_reinvented"
+mandatory=true
+versionRange="[1.0.3,)"
+ordering="AFTER"
+side="BOTH"
+```
+
+### 2. Register a Custom Bodyguard & Skin
+
+Call `BodyguardRegistry.register(...)` during your mod constructor or `FMLCommonSetupEvent`:
+
+```java
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import org.moddy.bodyguard.api.BodyguardBehavior;
+import org.moddy.bodyguard.api.BodyguardRegistry;
+import org.moddy.bodyguard.api.BodyguardType;
+import org.moddy.bodyguard.entity.BodyguardEntity;
+
+public class MyAddonBodyguards {
+
+    public static void register() {
+        BodyguardRegistry.register(
+            BodyguardType.builder(Identifier.fromNamespaceAndPath("mymod", "amethyst"))
+                // Optional: defaults to mymod:textures/entity/amethyst_bodyguard.png (standard 64x64 skin layout)
+                .texture(Identifier.fromNamespaceAndPath("mymod", "textures/entity/amethyst_bodyguard.png"))
+                .coreBlock(() -> Blocks.AMETHYST_BLOCK)
+                .repairItem(() -> Items.AMETHYST_SHARD)
+                .stats(80.0D, 12.0D, 0.46D, 9.0D) // maxHealth, attackDamage, movementSpeed, armor
+                .toughness(2.0D)
+                .knockbackResistance(0.5D)
+                .fallDamageImmune(true)
+                .behavior(new BodyguardBehavior() {
+                    @Override
+                    public void onTick(BodyguardEntity bodyguard, ServerLevel level) {
+                        // Runs every server tick while alive
+                    }
+
+                    @Override
+                    public void onAttack(BodyguardEntity bodyguard, LivingEntity target, ServerLevel level) {
+                        // Apply Glowing for 5s on every melee hit
+                        target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 100, 0));
+                    }
+
+                    @Override
+                    public void onDeath(BodyguardEntity bodyguard, DamageSource source, ServerLevel level) {
+                        // Runs on the server when the bodyguard dies
+                    }
+                })
+                .build()
+        );
+    }
+}
+```
+
+Then place your **64×64 player-format skin** at:
+```text
+src/main/resources/assets/mymod/textures/entity/amethyst_bodyguard.png
+```
+And add the localized name to your `lang/en_us.json`:
+```json
+{
+  "entity.mymod.bodyguard.amethyst": "Amethyst Bodyguard"
+}
+```
+That's it—no custom entity, renderer, or spawn event code needed! Players can immediately summon your variant using the T-structure with your core block, equip it in the GUI, and repair or dismantle it.
+
+### 3. Available `BodyguardBehavior` Hooks
+
+Override only the hooks you need—every method has a safe default implementation:
+
+| Hook | Runs On | Purpose |
+| :--- | :---: | :--- |
+| `onSpawn(bodyguard, level, summoner)` | Server | Runs once when summoned from a T-structure. |
+| `onTick(bodyguard, level)` | Server | Runs every server tick while alive (auras, timers, buffs). |
+| `onClientTick(bodyguard)` | Client | Runs every client tick while alive (ambient client particles). |
+| `onAttack(bodyguard, target, level)` | Server | Runs after landing a melee attack (on-hit debuffs, lifesteal, etc.). |
+| `onHurt(bodyguard, source, amount, level)` | Server | Runs before taking damage; return `false` to cancel the damage. |
+| `onDeath(bodyguard, source, level)` | Server | Runs on death before drops/vanilla handling (custom loot or effects). |
+| `onDismantle(bodyguard, player, level)` | Server | Runs when dismantled with Shears right before discarding. |
+| `onInteract(bodyguard, player, hand)` | Both | Custom right-click handler; return `InteractionResult.PASS` to continue default actions. |
+| `onThunderHit(bodyguard, level, lightning)` | Server | Runs when struck by lightning; return `true` to cancel vanilla lightning damage. |
+| `onModeChanged(bodyguard, oldMode, newMode)` | Server | Runs whenever the bodyguard switches behavior mode. |
+| `getRegenIntervalMultiplier(bodyguard)` | Server | Scales passive regeneration interval (`< 1.0F` = faster regen). |
+
+---
+
 ## 🏆 Advancements & Languages
 
 - **Advancements:** Includes *Personal Security* (summon your first Bodyguard) and *Unstoppable Protector* (summon a Netherite Bodyguard) under the **Adventure** tab.
@@ -128,7 +253,7 @@ Edit `config/bodyguard_reinvented-common.toml` to tune the mod for singleplayer 
 ## 📦 Installation
 
 1. Install **Minecraft 26.4** with **Minecraft Forge `67.0.5` or newer** (requires **Java 25**).
-2. Download the latest `bodyguard-1.0.3.jar` release.
+2. Download the latest `bodyguard-reinvented-1.0.3.jar` release.
 3. Place the `.jar` file inside your `.minecraft/mods` folder (and server `mods` folder for multiplayer).
 4. Launch the game and build your first Bodyguard!
 

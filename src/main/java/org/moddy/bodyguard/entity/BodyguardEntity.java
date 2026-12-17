@@ -17,8 +17,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
@@ -57,6 +55,8 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.moddy.bodyguard.Bodyguard;
+import org.moddy.bodyguard.api.BodyguardRegistry;
+import org.moddy.bodyguard.api.BodyguardType;
 import org.moddy.bodyguard.config.BodyguardConfig;
 import org.moddy.bodyguard.data.BodyguardTrackerData;
 import org.moddy.bodyguard.entity.util.BodyguardDeathHandler;
@@ -73,8 +73,8 @@ import java.util.UUID;
 
 public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob {
 
-    private static final EntityDataAccessor<Integer> DATA_VARIANT_ID =
-            SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<String> DATA_TYPE_ID =
+            SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.STRING);
 
     private static final EntityDataAccessor<Integer> DATA_MODE_ID =
             SynchedEntityData.defineId(BodyguardEntity.class, EntityDataSerializers.INT);
@@ -105,7 +105,6 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
     private int shieldGuardTicks = 0;
     private int shieldRecastCooldown = 0;
     private int lowHealthParticleTicks = 0;
-    private int emeraldAuraTicks = 0;
     private @Nullable BlockPos guardHome;
     private final Set<UUID> guiViewers = new HashSet<>();
 
@@ -124,25 +123,38 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
 
     @Override
     protected @NotNull Component getTypeName() {
-        return Component.translatable(this.getVariant().getTranslationKey());
+        return Component.translatable(this.getBodyguardType().getTranslationKey());
     }
 
     @Override
     public boolean fireImmune() {
-        return this.getVariant().isFireImmune() || super.fireImmune();
+        return this.getBodyguardType().isFireImmune() || super.fireImmune();
     }
 
     @Override
     public boolean causeFallDamage(double fallDistance, float damageMultiplier, @NotNull DamageSource damageSource) {
-        if (this.getVariant().isFallDamageImmune()) {
+        if (this.getBodyguardType().isFallDamageImmune()) {
             return false;
         }
         return super.causeFallDamage(fallDistance, damageMultiplier, damageSource);
     }
 
     @Override
+    public boolean doHurtTarget(@NotNull ServerLevel level, @NotNull Entity target) {
+        boolean hit = super.doHurtTarget(level, target);
+        if (hit && target instanceof LivingEntity livingTarget) {
+            this.getBodyguardType().getBehavior().onAttack(this, livingTarget, level);
+        }
+        return hit;
+    }
+
+    @Override
     public boolean hurtServer(@NotNull ServerLevel level, @NotNull DamageSource source, float amount) {
         if (BodyguardConfig.PREVENT_FRIENDLY_FIRE.get() && isAlliedAttacker(source.getEntity())) {
+            return false;
+        }
+
+        if (!this.getBodyguardType().getBehavior().onHurt(this, source, amount, level)) {
             return false;
         }
 
@@ -314,24 +326,7 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
 
     @Override
     public void thunderHit(@NotNull ServerLevel level, @NotNull LightningBolt lightningBolt) {
-        // Pasiva de Cobre: conductor eléctrico inmune a rayos que entra en sobrecarga
-        if (this.getVariant() == BodyguardVariant.COPPER) {
-            this.addEffect(new MobEffectInstance(MobEffects.SPEED, 300, 1));
-            this.addEffect(new MobEffectInstance(MobEffects.STRENGTH, 300, 1));
-            level.sendParticles(
-                    ParticleTypes.ELECTRIC_SPARK,
-                    this.getX(),
-                    this.getY() + 1.0D,
-                    this.getZ(),
-                    20,
-                    0.5D,
-                    0.7D,
-                    0.5D,
-                    0.15D
-            );
-            if (this.getOwner() instanceof Player ownerPlayer) {
-                ownerPlayer.sendOverlayMessage(Component.translatable("message.bodyguard.copper_supercharged", this.getDisplayName()));
-            }
+        if (this.getBodyguardType().getBehavior().onThunderHit(this, level, lightningBolt)) {
             return;
         }
         super.thunderHit(level, lightningBolt);
@@ -491,20 +486,43 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
     @Override
     protected void defineSynchedData(SynchedEntityData.@NotNull Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_VARIANT_ID, BodyguardVariant.IRON.getId());
+        builder.define(DATA_TYPE_ID, BodyguardRegistry.IRON.getId().toString());
         builder.define(DATA_MODE_ID, BodyguardMode.FOLLOW.getId());
         builder.define(DATA_CHARGING_CROSSBOW, false);
         builder.define(DATA_CHARGING_TRIDENT, false);
     }
 
-    public BodyguardVariant getVariant() {
-        return BodyguardVariant.byId(this.entityData.get(DATA_VARIANT_ID));
+    /**
+     * Returns this bodyguard's registered {@link BodyguardType} (built-in or addon-provided).
+     */
+    public @NotNull BodyguardType getBodyguardType() {
+        return BodyguardRegistry.parseOrDefault(this.entityData.get(DATA_TYPE_ID));
     }
 
+    /**
+     * Assigns a {@link BodyguardType}, applying its base stats and default localized name.
+     */
+    public void setBodyguardType(@NotNull BodyguardType type) {
+        this.entityData.set(DATA_TYPE_ID, type.getId().toString());
+        this.applyTypeAttributes(type, true);
+        this.setCustomName(Component.translatable(type.getTranslationKey()));
+    }
+
+    /**
+     * Legacy compatibility helper for built-in {@link BodyguardVariant} values.
+     * Prefer {@link #getBodyguardType()} for full addon support.
+     */
+    public BodyguardVariant getVariant() {
+        int legacyId = this.getBodyguardType().getLegacyVariantId();
+        return BodyguardVariant.byId(Math.max(0, legacyId));
+    }
+
+    /**
+     * Legacy compatibility helper for built-in {@link BodyguardVariant} values.
+     * Prefer {@link #setBodyguardType(BodyguardType)} for full addon support.
+     */
     public void setVariant(BodyguardVariant variant) {
-        this.entityData.set(DATA_VARIANT_ID, variant.getId());
-        this.applyVariantAttributes(variant, true);
-        this.setCustomName(Component.translatable(variant.getTranslationKey()));
+        this.setBodyguardType(BodyguardRegistry.fromVariant(variant));
     }
 
     public BodyguardMode getMode() {
@@ -512,6 +530,7 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
     }
 
     public void setMode(BodyguardMode mode) {
+        BodyguardMode oldMode = this.getMode();
         this.entityData.set(DATA_MODE_ID, mode.getId());
         boolean shouldSit = mode == BodyguardMode.STAY;
         this.setOrderedToSit(shouldSit);
@@ -528,9 +547,12 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
         if (mode == BodyguardMode.PASSIVE || shouldSit) {
             this.setTarget(null);
         }
+        if (this.level() instanceof ServerLevel && oldMode != mode) {
+            this.getBodyguardType().getBehavior().onModeChanged(this, oldMode, mode);
+        }
     }
 
-    private void applyVariantAttributes(BodyguardVariant variant, boolean resetHealth) {
+    private void applyTypeAttributes(BodyguardType type, boolean resetHealth) {
         AttributeInstance health = this.getAttribute(Attributes.MAX_HEALTH);
         AttributeInstance damage = this.getAttribute(Attributes.ATTACK_DAMAGE);
         AttributeInstance speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -538,15 +560,15 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
         AttributeInstance toughness = this.getAttribute(Attributes.ARMOR_TOUGHNESS);
         AttributeInstance knockbackRes = this.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
 
-        if (health != null) health.setBaseValue(variant.getMaxHealth());
-        if (damage != null) damage.setBaseValue(variant.getAttackDamage());
-        if (speed != null) speed.setBaseValue(variant.getMovementSpeed());
-        if (armor != null) armor.setBaseValue(variant.getArmor());
-        if (toughness != null) toughness.setBaseValue(variant.getArmorToughness());
-        if (knockbackRes != null) knockbackRes.setBaseValue(variant.getKnockbackResistance());
+        if (health != null) health.setBaseValue(type.getMaxHealth());
+        if (damage != null) damage.setBaseValue(type.getAttackDamage());
+        if (speed != null) speed.setBaseValue(type.getMovementSpeed());
+        if (armor != null) armor.setBaseValue(type.getArmor());
+        if (toughness != null) toughness.setBaseValue(type.getArmorToughness());
+        if (knockbackRes != null) knockbackRes.setBaseValue(type.getKnockbackResistance());
 
         if (resetHealth) {
-            this.setHealth((float) variant.getMaxHealth());
+            this.setHealth((float) type.getMaxHealth());
         } else if (this.getHealth() > this.getMaxHealth()) {
             this.setHealth(this.getMaxHealth());
         }
@@ -575,6 +597,12 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
                 player.sendOverlayMessage(Component.translatable("message.bodyguard.claimed"));
             }
             return InteractionResult.SUCCESS;
+        }
+
+        // Hook personalizado de interacción para addons
+        InteractionResult customInteract = this.getBodyguardType().getBehavior().onInteract(this, player, hand);
+        if (customInteract != InteractionResult.PASS) {
+            return customInteract;
         }
 
         InteractionResult healResult = BodyguardRegenHandler.tryManualHeal(this, player, hand);
@@ -618,6 +646,9 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
 
     @Override
     public void die(@NotNull DamageSource damageSource) {
+        if (this.level() instanceof ServerLevel serverLevel) {
+            this.getBodyguardType().getBehavior().onDeath(this, damageSource, serverLevel);
+        }
         unregisterFromTracker();
         BodyguardDeathHandler.handleDeath(this, damageSource);
         super.die(damageSource);
@@ -698,8 +729,16 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
             this.refreshDimensions();
         }
 
+        if (this.level().isClientSide()) {
+            if (this.isAlive()) {
+                this.getBodyguardType().getBehavior().onClientTick(this);
+            }
+            return;
+        }
+
         if (this.level() instanceof ServerLevel serverLevel) {
             pruneGuiViewers(serverLevel);
+
             if (!this.registeredInTracker && this.isAlive()) {
                 EntityReference<LivingEntity> ownerRef = this.getOwnerReference();
                 if (ownerRef != null) {
@@ -728,30 +767,9 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
             // Ralentización realista al avanzar con el escudo levantado
             updateShieldSlowdownModifier();
 
-            // Pasiva de Esmeralda: Aura curativa sutil para el dueño cercano si está herido
-            if (this.isAlive() && this.getVariant() == BodyguardVariant.EMERALD) {
-                this.emeraldAuraTicks++;
-                if (this.emeraldAuraTicks >= 100) {
-                    this.emeraldAuraTicks = 0;
-                    LivingEntity owner = this.getOwner();
-                    if (owner != null && owner.isAlive()
-                            && owner.level() == serverLevel
-                            && owner.getHealth() < owner.getMaxHealth()
-                            && this.distanceToSqr(owner) <= 100.0D) {
-                        owner.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0, true, true));
-                        serverLevel.sendParticles(
-                                ParticleTypes.HAPPY_VILLAGER,
-                                owner.getX(),
-                                owner.getY() + 1.0D,
-                                owner.getZ(),
-                                5,
-                                0.35D,
-                                0.4D,
-                                0.35D,
-                                0.02D
-                        );
-                    }
-                }
+            // Hook de comportamiento personalizado en cada tick de servidor
+            if (this.isAlive()) {
+                this.getBodyguardType().getBehavior().onTick(this, serverLevel);
             }
 
             // Indicador visual sutil cuando tiene poca vida (< 30%)
@@ -795,23 +813,25 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
 
     @Override
     protected @Nullable SoundEvent getHurtSound(@NotNull DamageSource source) {
-        return this.getVariant().getHurtSound();
+        return this.getBodyguardType().getHurtSound();
     }
 
     @Override
     protected @Nullable SoundEvent getDeathSound() {
-        return this.getVariant().getDeathSound();
+        return this.getBodyguardType().getDeathSound();
     }
 
     @Override
     protected void playStepSound(@NotNull BlockPos pos, @NotNull BlockState blockState) {
-        this.playSound(this.getVariant().getStepSound(), 0.45F, 1.0F);
+        this.playSound(this.getBodyguardType().getStepSound(), 0.45F, 1.0F);
     }
 
     @Override
     protected void addAdditionalSaveData(@NotNull ValueOutput output) {
         super.addAdditionalSaveData(output);
-        output.putInt("Variant", this.getVariant().getId());
+        BodyguardType type = this.getBodyguardType();
+        output.putString("BodyguardType", type.getId().toString());
+        output.putInt("Variant", type.getLegacyVariantId());
         output.putInt("Mode", this.getMode().getId());
         output.putInt("RegenTimer", this.regenTimer);
         if (this.guardHome != null) {
@@ -827,11 +847,15 @@ public class BodyguardEntity extends TamableAnimal implements CrossbowAttackMob 
     @Override
     protected void readAdditionalSaveData(@NotNull ValueInput input) {
         super.readAdditionalSaveData(input);
-        BodyguardVariant variant = BodyguardVariant.byId(input.getIntOr("Variant", BodyguardVariant.IRON.getId()));
-        this.entityData.set(DATA_VARIANT_ID, variant.getId());
-        this.applyVariantAttributes(variant, false);
+        String savedTypeId = input.getStringOr("BodyguardType", "");
+        BodyguardType type = !savedTypeId.isEmpty()
+                ? BodyguardRegistry.parseOrDefault(savedTypeId)
+                : BodyguardRegistry.byLegacyId(input.getIntOr("Variant", BodyguardVariant.IRON.getId()));
+
+        this.entityData.set(DATA_TYPE_ID, type.getId().toString());
+        this.applyTypeAttributes(type, false);
         if (!this.hasCustomName()) {
-            this.setCustomName(Component.translatable(variant.getTranslationKey()));
+            this.setCustomName(Component.translatable(type.getTranslationKey()));
         }
 
         int defaultModeId = this.isOrderedToSit() ? BodyguardMode.STAY.getId() : BodyguardMode.FOLLOW.getId();

@@ -10,14 +10,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import org.moddy.bodyguard.api.BodyguardType;
 import org.moddy.bodyguard.config.BodyguardConfig;
 import org.moddy.bodyguard.entity.BodyguardEntity;
-import org.moddy.bodyguard.entity.BodyguardVariant;
 
 public class BodyguardRegenHandler {
 
     /**
-     * Procesa la regeneración pasiva del guardaespaldas usando los parámetros configurados.
+     * Procesa la regeneración pasiva del guardaespaldas usando los parámetros configurados
+     * y el multiplicador definido por el {@link org.moddy.bodyguard.api.BodyguardBehavior} del tipo.
      */
     public static int handleRegeneration(LivingEntity entity, int currentTimer) {
         if (entity.level().isClientSide() || !BodyguardConfig.REGEN_ENABLED.get()) {
@@ -25,9 +26,9 @@ public class BodyguardRegenHandler {
         }
 
         int intervalTicks = BodyguardConfig.REGEN_INTERVAL_TICKS.get();
-        // Pasiva de Oro: regeneración pasiva un 50% más rápida
-        if (entity instanceof BodyguardEntity bodyguard && bodyguard.getVariant() == BodyguardVariant.GOLD) {
-            intervalTicks = Math.max(20, (int) (intervalTicks * 0.67F));
+        if (entity instanceof BodyguardEntity bodyguard) {
+            float multiplier = bodyguard.getBodyguardType().getBehavior().getRegenIntervalMultiplier(bodyguard);
+            intervalTicks = Math.max(20, Math.round(intervalTicks * Math.max(0.1F, multiplier)));
         }
         currentTimer++;
 
@@ -64,13 +65,13 @@ public class BodyguardRegenHandler {
     }
 
     /**
-     * Permite al dueño curar manualmente al guardaespaldas usando el material de su variante.
+     * Permite al dueño curar manualmente al guardaespaldas usando el material de reparación de su tipo.
      */
     public static InteractionResult tryManualHeal(BodyguardEntity bodyguard, Player player, InteractionHand hand) {
         ItemStack heldItem = player.getItemInHand(hand);
-        BodyguardVariant variant = bodyguard.getVariant();
+        BodyguardType type = bodyguard.getBodyguardType();
 
-        if (!heldItem.is(variant.getRepairItem())) {
+        if (!heldItem.is(type.getRepairItem())) {
             return InteractionResult.PASS;
         }
 
@@ -95,7 +96,7 @@ public class BodyguardRegenHandler {
             level.playSound(
                     null,
                     bodyguard.blockPosition(),
-                    variant.getRepairSound(),
+                    type.getRepairSound(),
                     SoundSource.PLAYERS,
                     1.0F,
                     1.0F

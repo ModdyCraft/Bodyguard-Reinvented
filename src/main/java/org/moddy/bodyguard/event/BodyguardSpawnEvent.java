@@ -2,7 +2,6 @@ package org.moddy.bodyguard.event;
 
 import net.minecraft.advancements.triggers.CriteriaTriggers;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -11,38 +10,20 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarvedPumpkinBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.listener.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.moddy.bodyguard.Bodyguard;
+import org.moddy.bodyguard.api.BodyguardRegistry;
+import org.moddy.bodyguard.api.BodyguardType;
 import org.moddy.bodyguard.config.BodyguardConfig;
 import org.moddy.bodyguard.data.BodyguardTrackerData;
 import org.moddy.bodyguard.entity.BodyguardEntity;
-import org.moddy.bodyguard.entity.BodyguardVariant;
-
-import java.util.HashMap;
-import java.util.Map;
 
 @Mod.EventBusSubscriber(modid = Bodyguard.MODID)
 public class BodyguardSpawnEvent {
-
-    private static final Map<Block, BodyguardVariant> CORE_BLOCKS = createCoreBlockMap();
-
-    private static Map<Block, BodyguardVariant> createCoreBlockMap() {
-        Map<Block, BodyguardVariant> map = new HashMap<>();
-        map.put(Blocks.IRON_BLOCK, BodyguardVariant.IRON);
-        Blocks.COPPER_BLOCK.weathering().forEach(block -> map.put(block, BodyguardVariant.COPPER));
-        Blocks.COPPER_BLOCK.waxed().forEach(block -> map.put(block, BodyguardVariant.COPPER));
-        map.put(Blocks.GOLD_BLOCK, BodyguardVariant.GOLD);
-        map.put(Blocks.DIAMOND_BLOCK, BodyguardVariant.DIAMOND);
-        map.put(Blocks.EMERALD_BLOCK, BodyguardVariant.EMERALD);
-        map.put(Blocks.NETHERITE_BLOCK, BodyguardVariant.NETHERITE);
-        return Map.copyOf(map);
-    }
 
     @SubscribeEvent
     public static void onBlockPlace(BlockEvent.EntityPlaceEvent event) {
@@ -57,8 +38,9 @@ public class BodyguardSpawnEvent {
         BlockPos basePos = centerPos.below();
 
         BlockState centerState = level.getBlockState(centerPos);
+        BodyguardType type = BodyguardRegistry.getByCoreBlock(centerState.getBlock());
 
-        if (!CORE_BLOCKS.containsKey(centerState.getBlock())) {
+        if (type == null) {
             return;
         }
 
@@ -100,8 +82,6 @@ public class BodyguardSpawnEvent {
         level.destroyBlock(arm1Pos, false);
         level.destroyBlock(arm2Pos, false);
 
-        BodyguardVariant variant = CORE_BLOCKS.get(centerState.getBlock());
-
         if (level instanceof ServerLevel serverLevel) {
             BodyguardEntity bodyguard = Bodyguard.BODYGUARD.get().create(serverLevel, EntitySpawnReason.TRIGGERED);
 
@@ -111,11 +91,12 @@ public class BodyguardSpawnEvent {
                 double spawnZ = centerPos.getZ() + 0.5D;
 
                 bodyguard.snapTo(spawnX, spawnY, spawnZ, 0.0F, 0.0F);
-                bodyguard.setVariant(variant);
+                bodyguard.setBodyguardType(type);
 
-                if (event.getEntity() instanceof Player player) {
-                    bodyguard.tame(player);
-                    BodyguardTrackerData.get(serverLevel).register(player.getUUID(), bodyguard.getUUID());
+                Player summoner = event.getEntity() instanceof Player p ? p : null;
+                if (summoner != null) {
+                    bodyguard.tame(summoner);
+                    BodyguardTrackerData.get(serverLevel).register(summoner.getUUID(), bodyguard.getUUID());
                 }
 
                 bodyguard.finalizeSpawn(
@@ -126,18 +107,19 @@ public class BodyguardSpawnEvent {
                 );
 
                 serverLevel.addFreshEntity(bodyguard);
+                type.getBehavior().onSpawn(bodyguard, serverLevel, summoner);
 
                 // Efecto visual y sonoro de invocación
                 serverLevel.playSound(
                         null,
                         centerPos,
-                        variant.getRepairSound(),
+                        type.getRepairSound(),
                         SoundSource.NEUTRAL,
                         1.0F,
                         1.0F
                 );
                 serverLevel.sendParticles(
-                        variant == BodyguardVariant.NETHERITE ? ParticleTypes.FLAME : ParticleTypes.HAPPY_VILLAGER,
+                        type.getSummonParticle(),
                         spawnX,
                         spawnY + 1.0D,
                         spawnZ,
@@ -148,7 +130,7 @@ public class BodyguardSpawnEvent {
                         0.05D
                 );
 
-                if (event.getEntity() instanceof ServerPlayer serverPlayer) {
+                if (summoner instanceof ServerPlayer serverPlayer) {
                     CriteriaTriggers.SUMMONED_ENTITY.trigger(serverPlayer, bodyguard);
                 }
             }
