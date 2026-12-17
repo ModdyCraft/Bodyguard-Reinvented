@@ -10,7 +10,7 @@ plugins {
     id 'net.minecraftforge.gradle' version '[7.0.17,8)'
 }
 
-version = '1.0.3'
+version = '1.0.5'
 group = 'org.moddy.bodyguard'
 
 base {

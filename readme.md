@@ -131,7 +131,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'maven.modrinth:bodyguard-reinvented:1.0.3'
+    implementation 'maven.modrinth:bodyguard-reinvented:1.0.5'
 }
 ```
 
@@ -143,7 +143,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'org.moddy.bodyguard:bodyguard-reinvented:1.0.3'
+    implementation 'org.moddy.bodyguard:bodyguard-reinvented:1.0.5'
 }
 ```
 
@@ -152,7 +152,7 @@ And declare the dependency in your addon's `META-INF/mods.toml`:
 [[dependencies.your_modid]]
 modId="bodyguard_reinvented"
 mandatory=true
-versionRange="[1.0.3,)"
+versionRange="[1.0.5,)"
 ordering="AFTER"
 side="BOTH"
 ```
@@ -253,7 +253,7 @@ Override only the hooks you need—every method has a safe default implementatio
 ## 📦 Installation
 
 1. Install **Minecraft 26.4** with **Minecraft Forge `67.0.5` or newer** (requires **Java 25**).
-2. Download the latest `bodyguard-reinvented-1.0.3.jar` release.
+2. Download the latest `bodyguard-reinvented-1.0.5.jar` release.
 3. Place the `.jar` file inside your `.minecraft/mods` folder (and server `mods` folder for multiplayer).
 4. Launch the game and build your first Bodyguard!
 
