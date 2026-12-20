@@ -1,8 +1,12 @@
-/build/
-/.gradle/
+build/
+.gradle/
 /.idea/
 /run/
 /run-data/
+/run-neoforge/
+/run-neoforge-server/
+/run-fabric/
+/run-fabric-server/
 /local.properties
 /runClient.launch
 /runData.launch

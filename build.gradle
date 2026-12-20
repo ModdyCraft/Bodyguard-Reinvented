@@ -1,114 +1,60 @@
-// This is a minimal setup of a Forge mod workspace.
-// For complex examples (including AccessTransformers, Jar-in-Jar, and Mixin), see our examples repository.
-// https://github.com/MinecraftForge/MDKExamples
-
 plugins {
-    id 'java'
-    id 'idea'
-    id 'eclipse'
-    id 'maven-publish'
-    id 'net.minecraftforge.gradle' version '[7.0.17,8)'
+    id 'base'
+    id 'net.neoforged.moddev' version "${moddev_version}" apply false
+    id 'net.minecraftforge.gradle' version "${forge_gradle_version}" apply false
+    id 'net.fabricmc.fabric-loom' version "${fabric_loom_version}" apply false
 }
 
-version = '1.0.5'
-group = 'org.moddy.bodyguard'
+group = mod_group
+version = mod_version
 
-base {
-    archivesName = 'bodyguard-reinvented'
-}
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'idea'
+    apply plugin: 'eclipse'
 
-// Mojang ships Java 25 to end users in 26.1+, so your mod should target Java 25.
-java {
-    toolchain.languageVersion = JavaLanguageVersion.of(25)
-    withSourcesJar()
-    withJavadocJar()
-}
+    group = rootProject.mod_group
+    version = rootProject.mod_version
 
-// Include generated resources
-sourceSets.main.resources { srcDir 'src/generated/resources' }
+    java {
+        toolchain.languageVersion = JavaLanguageVersion.of(Integer.parseInt(rootProject.java_version))
+        withSourcesJar()
+        withJavadocJar()
+    }
 
-minecraft {
-    runs {
-        configureEach {
-            workingDir = layout.projectDirectory.dir('run')
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release.set(Integer.parseInt(rootProject.java_version))
+    }
 
-            systemProperty 'eventbus.api.strictRuntimeChecks', 'true'
-            systemProperty 'forge.enabledGameTestNamespaces', 'bodyguard_reinvented'
-        }
+    tasks.withType(Javadoc).configureEach {
+        options.encoding = 'UTF-8'
+        options.addStringOption('Xdoclint:none', '-quiet')
+        failOnError = false
+    }
 
-        register('client')
-
-        register('server') {
-            args '--nogui'
-        }
-
-        register('gameTestServer')
-
-        register('data') {
-            workingDir = layout.projectDirectory.dir('run-data')
-
-            args '--mod', 'bodyguard_reinvented', '--all', '--output', layout.projectDirectory.dir('src/generated/resources'), '--existing', layout.projectDirectory.dir('src/main/resources')
+    tasks.withType(Jar).configureEach {
+        from(rootProject.file('LICENSE')) {
+            rename { "${it}_${rootProject.mod_id}" }
         }
     }
 }
 
-repositories {
-    minecraft.mavenizer(it) // In Kotlin, it = this
-    maven fg.forgeMaven
-    maven fg.minecraftLibsMaven
-    mavenCentral()
+def exportDir = layout.buildDirectory.dir('export')
+
+tasks.register('exportAll', Copy) {
+    group = 'build'
+    description = 'Builds and exports ready-to-play mod JARs for Forge, NeoForge, and Fabric into build/export.'
+
+    dependsOn ':forge:jar', ':neoforge:jar', ':fabric:jar'
+
+    from(project(':forge').tasks.named('jar'))
+    from(project(':neoforge').tasks.named('jar'))
+    from(project(':fabric').tasks.named('jar'))
+
+    into exportDir
 }
 
-dependencies {
-    implementation minecraft.dependency('net.minecraftforge:forge:26.4-67.0.5')
-    annotationProcessor 'net.minecraftforge:eventbus-validator:7.0.6'
-}
-
-tasks.withType(JavaCompile).configureEach {
-    // Use the UTF-8 charset for Java compilation
-    options.encoding = 'UTF-8'
-}
-
-tasks.withType(Javadoc).configureEach {
-    options.encoding = 'UTF-8'
-    options.addStringOption('Xdoclint:none', '-quiet')
-    failOnError = false
-}
-
-tasks.named('jar', Jar).configure {
-    manifest {
-        attributes([
-                'Specification-Title'     : 'bodyguard_reinvented',
-                'Specification-Vendor'    : 'Moddy',
-                'Specification-Version'   : '1',
-                'Implementation-Title'    : project.name,
-                'Implementation-Version'  : project.version,
-                'Implementation-Vendor'   : 'Moddy'
-        ])
-    }
-}
-
-publishing {
-    publications {
-        register('mavenJava', MavenPublication) {
-            artifactId = 'bodyguard-reinvented'
-            from components.java
-            pom {
-                name = 'Bodyguard Reinvented'
-                description = 'Extensible Minecraft Forge mod adding tactical mineral-core bodyguards and a public Addon API.'
-                licenses {
-                    license {
-                        name = 'MIT License'
-                        url = 'https://opensource.org/licenses/MIT'
-                    }
-                }
-            }
-        }
-    }
-    repositories {
-        maven {
-            name = 'localRepo'
-            url = layout.buildDirectory.dir('repo')
-        }
-    }
+tasks.named('assemble') {
+    dependsOn 'exportAll'
 }

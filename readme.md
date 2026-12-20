@@ -8,6 +8,8 @@
 
 [![Minecraft](https://img.shields.io/badge/Minecraft-26.4-62B47A?style=for-the-badge&logo=minecraft&logoColor=white)](https://www.minecraft.net/)
 [![Forge](https://img.shields.io/badge/Forge-67.0.5+-1E3A5F?style=for-the-badge)](https://files.minecraftforge.net/)
+[![NeoForge](https://img.shields.io/badge/NeoForge-26.4.0+-D97706?style=for-the-badge)](https://neoforged.net/)
+[![Fabric](https://img.shields.io/badge/Fabric-0.20.1+-DBD0B4?style=for-the-badge)](https://fabricmc.net/)
 [![Java](https://img.shields.io/badge/Java-25-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
@@ -17,7 +19,7 @@
 
 ## ✨ Overview
 
-**Bodyguard Reinvented** brings smart, customizable, player-built bodyguards to Minecraft Forge **26.4**. Build a simple wool-and-mineral T-structure topped with a Carved Pumpkin to summon your own loyal protector—each mineral core grants distinct stats, immunities, material sounds, and a **unique signature passive**.
+**Bodyguard Reinvented** brings smart, customizable, player-built bodyguards to Minecraft **26.4** (**Forge**, **NeoForge**, and **Fabric**). Build a simple wool-and-mineral T-structure topped with a Carved Pumpkin to summon your own loyal protector—each mineral core grants distinct stats, immunities, material sounds, and a **unique signature passive**.
 
 Outfit your squad through a clean **Equipment & Command GUI** with full armor sets, swords, axes, spears, maces, tridents, bows, crossbows, shields, and Totems of Undying, then assign each guard to **Follow**, **Patrol**, **Sit / Stay**, or go **Passive**.
 
@@ -252,10 +254,30 @@ Override only the hooks you need—every method has a safe default implementatio
 
 ## 📦 Installation
 
-1. Install **Minecraft 26.4** with **Minecraft Forge `67.0.5` or newer** (requires **Java 25**).
-2. Download the latest `bodyguard-reinvented-1.0.5.jar` release.
+1. Install **Minecraft 26.4** (requires **Java 25**) with your preferred mod loader:
+   - **Minecraft Forge** `67.0.5+`
+   - **NeoForge** `26.4.0+`
+   - **Fabric Loader** `0.20.1+` + **Fabric API** (`0.169.4+26.4` or newer)
+2. Download the matching `.jar` for your loader:
+   - `bodyguard-reinvented-forge-26.4-1.0.5.jar`
+   - `bodyguard-reinvented-neoforge-26.4-1.0.5.jar`
+   - `bodyguard-reinvented-fabric-26.4-1.0.5.jar`
 3. Place the `.jar` file inside your `.minecraft/mods` folder (and server `mods` folder for multiplayer).
 4. Launch the game and build your first Bodyguard!
+
+## 🛠️ Building & Exporting All Loaders
+
+This workspace uses a multi-loader Gradle setup (`common`, `forge`, `neoforge`, `fabric`):
+
+```bash
+# Build and export ready-to-play JARs for Forge, NeoForge, and Fabric into build/export/
+./gradlew exportAll
+
+# Or build a specific loader only:
+./gradlew :forge:jar
+./gradlew :neoforge:jar
+./gradlew :fabric:jar
+```
 
 ---
 

@@ -1,0 +1,129 @@
+plugins {
+    id 'maven-publish'
+    id 'net.neoforged.moddev'
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-neoforge-${rootProject.minecraft_version}"
+}
+
+configurations {
+    dependencyScope('commonJavaDeps')
+    resolvable('commonJava') {
+        extendsFrom(commonJavaDeps)
+    }
+    dependencyScope('commonResourcesDeps')
+    resolvable('commonResources') {
+        extendsFrom(commonResourcesDeps)
+    }
+}
+
+neoForge {
+    version = rootProject.neoforge_version
+
+    runs {
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+
+        client {
+            client()
+            gameDirectory = rootProject.layout.projectDirectory.dir('run-neoforge')
+        }
+
+        server {
+            server()
+            gameDirectory = rootProject.layout.projectDirectory.dir('run-neoforge-server')
+            programArgument '--nogui'
+        }
+    }
+
+    mods {
+        "${rootProject.mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    compileOnly(project(':common')) {
+        transitive = false
+    }
+    commonJavaDeps project(path: ':common', configuration: 'commonJava')
+    commonResourcesDeps project(path: ':common', configuration: 'commonResources')
+}
+
+tasks.named('compileJava', JavaCompile).configure {
+    dependsOn(configurations.commonJava)
+    source(configurations.commonJava)
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    dependsOn(configurations.commonResources)
+    from(configurations.commonResources)
+
+    def replaceProperties = [
+            mod_id                       : rootProject.mod_id,
+            mod_name                     : rootProject.mod_name,
+            mod_version                  : rootProject.mod_version,
+            mod_author                   : rootProject.mod_author,
+            mod_license                  : rootProject.mod_license,
+            neoforge_loader_version_range: rootProject.neoforge_loader_version_range,
+            neoforge_version_range       : rootProject.neoforge_version_range,
+            minecraft_version_range      : rootProject.minecraft_version_range
+    ]
+    inputs.properties replaceProperties
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand replaceProperties
+    }
+}
+
+tasks.named('sourcesJar', Jar).configure {
+    dependsOn(configurations.commonJava, configurations.commonResources)
+    from(configurations.commonJava)
+    from(configurations.commonResources)
+}
+
+tasks.named('javadoc', Javadoc).configure {
+    dependsOn(configurations.commonJava)
+    source(configurations.commonJava)
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : rootProject.mod_id,
+                'Specification-Vendor'    : rootProject.mod_author,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : "${rootProject.name}-neoforge",
+                'Implementation-Version'  : project.version,
+                'Implementation-Vendor'   : rootProject.mod_author
+        ])
+    }
+}
+
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            artifactId = "${rootProject.archives_base_name}-neoforge"
+            from components.java
+            pom {
+                name = "${rootProject.mod_name} (NeoForge)"
+                description = 'Extensible Minecraft NeoForge mod adding tactical mineral-core bodyguards and a public Addon API.'
+                licenses {
+                    license {
+                        name = 'MIT License'
+                        url = 'https://opensource.org/licenses/MIT'
+                    }
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'localRepo'
+            url = rootProject.layout.buildDirectory.dir('repo')
+        }
+    }
+}

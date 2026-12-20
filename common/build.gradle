@@ -1,0 +1,21 @@
+plugins {
+    id 'net.neoforged.moddev'
+}
+
+base {
+    archivesName = "${rootProject.archives_base_name}-common-${rootProject.minecraft_version}"
+}
+
+neoForge {
+    neoFormVersion = rootProject.neoform_version
+}
+
+configurations {
+    consumable('commonJava')
+    consumable('commonResources')
+}
+
+artifacts {
+    commonJava sourceSets.main.java.sourceDirectories.singleFile
+    commonResources sourceSets.main.resources.sourceDirectories.singleFile
+}
